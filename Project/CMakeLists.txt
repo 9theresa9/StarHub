@@ -1,0 +1,44 @@
+add_library(ncu_config STATIC
+    Config/diagnostics/events.cpp
+    Config/vehicle_profile/generic.cpp)
+target_link_libraries(ncu_config PUBLIC ncu_options)
+
+add_library(ncu_bsw STATIC
+    BSW/Communication/canif.cpp
+    BSW/Communication/com.cpp
+    BSW/Communication/pdur.cpp
+    BSW/Diagnostics/dcm.cpp
+    BSW/Diagnostics/dem.cpp
+    BSW/Security/csm.cpp
+    BSW/Storage/nvm.cpp
+    BSW/System/bswm.cpp)
+target_link_libraries(ncu_bsw PUBLIC ncu_options PRIVATE ncu_config "${SODIUM_LIBRARY}")
+
+add_library(ncu_application STATIC
+    Application/ecall_service/ecall_service.cpp
+    Application/gateway_service/gateway_service.cpp
+    Application/ota_service/ota_service.cpp
+    Application/platform_service/platform_service.cpp
+    Application/vehicle_service/vehicle_geofence.cpp
+    Application/vehicle_service/vehicle_service.cpp)
+target_link_libraries(ncu_application PUBLIC ncu_options)
+
+add_library(ncu_rte STATIC RTE/events.cpp RTE/queries.cpp RTE/runtime.cpp)
+target_link_libraries(ncu_rte PUBLIC ncu_application ncu_bsw)
+
+add_library(ncu_linux STATIC
+    Platform/Linux/bench/commands.cpp
+    Platform/Linux/bench/replay.cpp
+    Platform/Linux/can/socketcan.cpp
+    Platform/Linux/gnss/nmea.cpp
+    Platform/Linux/ipc/controller.cpp
+    Platform/Linux/os/fd.cpp
+    Platform/Linux/os/reactor.cpp
+    Platform/Linux/os/settings.cpp
+    Platform/Linux/storage/checkpoint.cpp
+    Platform/Linux/storage/files.cpp
+    Platform/Linux/storage/image.cpp)
+target_link_libraries(ncu_linux PUBLIC ncu_rte)
+
+add_library(ncu_system STATIC System/ecum.cpp)
+target_link_libraries(ncu_system PUBLIC ncu_options PRIVATE ncu_linux)

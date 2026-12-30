@@ -1,0 +1,24 @@
+#pragma once
+#include <optional>
+#include <string>
+
+namespace cp::host {
+enum class Backend { replay, service, vcan };
+
+struct ImageFiles {
+	std::string image;
+	std::string signature;
+	std::string public_key;
+};
+
+struct Settings {
+	Backend backend = Backend::replay;
+	bool with_bus = false;
+	std::string socket_name = "ncu-tbox";
+	std::optional<std::string> outbox;
+	std::optional<std::string> key_file;
+	std::optional<ImageFiles> firmware;
+};
+
+Settings read_settings();
+}

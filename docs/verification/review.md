@@ -1,0 +1,34 @@
+# Linux 原生版本验证记录
+
+2026-12-30 · Linux · C++20 · G++ 13 · CMake 3.28 · Python 3 · libsodium.so.23 · 合成数据
+
+| 检查 | 结果与覆盖 |
+|---|---|
+| `./build/gateway < /dev/null` | 完整 C++ 程序退出 0，启动行含换行前的空格，字节比较通过 |
+| CMake 空目录构建 | 将待提交文件导出到独立目录，CC 指向不存在的路径。33 个编译单元均使用 C++20，四组 CTest 全部通过 |
+| `make check-layers` | 六层头文件依赖、应用服务边界和同名入口检查通过 |
+| `make -j3 test` | 字段解码测试通过，18 组黑盒回放及 20 组 Linux 集成测试通过 |
+| `make -s analyze` | 直接依赖检查与 C++ 严格警告语法检查通过 |
+| `make -j3 sanitize` | 同一测试集在 ASan、UBSan 下通过 |
+| `make service` 与台架客户端 | 两个本地进程，17 条指令均返回 OK，SIGTERM 退出 0 |
+| `make test-vcan` | 未完成。环境没有 vcan0 和 vcan1，尝试建隔离命名空间时内核拒绝写入 uid_map |
+
+[黑盒回放](../../tests/integration/test_replay.py) 检查路由结果、过期、队列满载、断线和重试、GPS、围栏、里程、逻辑休眠、SOS、模拟 OTA、持久化与错误输入。
+
+[Linux 集成测试](../../tests/integration/test_native.py) 启动真实子进程，验证空输入启动、后端配置错误、密钥长度、显式空验签参数禁止模拟成功、单调时钟触发 3 秒重试、重启后解密补发、文件独占、密钥权限、错密钥和篡改拒绝、NMEA、充电超时、供电中断升级、缺失验签参数和修改包拒绝。验签使用本地临时生成的测试密钥。没有接触真实密钥、云端、车辆或紧急号码。
+
+[新增路由和诊断验证](../architecture/industry-alignment.md) 覆盖独立关组、休眠与唤醒、策略阻止期间保持发送故障、按状态筛选、抑制正响应、重复故障与恢复、冻结帧、加密重启和旧队列升级。连续触发并恢复 260 次发送故障后，扩展记录为 FF。读取重复 DTC 或计数为 256 的存档时，进程拒绝启动并保留原文件。
+
+## 台架复现
+
+```sh
+make -s tbox-run < tests/fixtures/tbox.in
+```
+
+常驻服务另开终端运行 `python3 tools/bench.py < tests/fixtures/tbox.in`。两种模式都观察到 3 帧转发，6 条记录全部获得 ACK，剩余队列为 0，速度 513、SOC 80、充电状态 2、定位有效。该场景中的 ACK 由台架提供。
+
+运行 `make -s tbox-run < tests/fixtures/diagnostics.in` 可复现[分组转发与诊断查询](../interfaces/diagnostics.md)。确认 rx=4、tx=2、tx_fail=1、blocked=1、collected=2，故障恢复后 faults=0、history=8，最后一行为 SELFTEST PASS。
+
+## 评审边界
+
+本轮未证明硬实时调度、掉电最后一笔事务、硬件安全、云端认证与实际车控能力。真实车型及法规符合性需要主机厂输入、需求到测试追溯、工具链检查、目标硬件资源预算、故障注入、HIL 和整车验收。具体缺口见[功能覆盖](../architecture/tbox-scope.md)。

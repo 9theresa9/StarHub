@@ -1,0 +1,68 @@
+#include "RTE/runtime.hpp"
+#include "BSW/Communication/com.hpp"
+#include "BSW/Diagnostics/dcm.hpp"
+#include <sstream>
+
+namespace cp {
+void Runtime::status()
+{
+	const auto &d = vehicle.data;
+	std::ostringstream row;
+	row << "STATUS ms=" << now << " mode=" << int(power.mode) << " session=" << int(cloud.session)
+	    << " faults=" << dem.active() << " history=" << dem.history() << " rx=" << gateway.rx
+	    << " rejected=" << gateway.rejected << " unmatched=" << gateway.unmatched
+	    << " bad_length=" << gateway.bad_length << " tx=" << gateway.tx << " tx_fail=" << gateway.failed
+	    << " blocked=" << gateway.blocked << " collected=" << gateway.collected << " invalid=" << vehicle.invalid << " queued=" << memory.queued
+	    << " depth=" << memory.pending.size() << " dropped=" << memory.dropped << " uploads=" << cloud.uploads
+	    << " acked=" << cloud.acked << " timeouts=" << cloud.timeouts << " denied=" << denied
+	    << " sos=" << emergency.pending << " sos_count=" << emergency.count << " update=" << int(upgrade.state)
+	    << " commits=" << upgrade.commits << " aborts=" << upgrade.aborts << " gps=" << bool(d.fix)
+	    << " speed=" << d.speed.value_or(-1) << " soc=" << d.soc.value_or(-1)
+	    << " charge=" << d.charge.value_or(-1) << " mv=" << d.millivolts;
+	output.push_back(row.str());
+}
+
+bool Runtime::query(std::string_view name)
+{
+	std::ostringstream row;
+	if (name == "STATUS") {
+		status();
+		return true;
+	} else if (name == "ROUTES") {
+		const auto policy = power.routing();
+		row << "ROUTES awake=" << policy.awake;
+		for (std::size_t i = 0; i < bsw::group_count; ++i) {
+			row << " " << bsw::group_names[i] << "=" << policy.forwards(static_cast<bsw::Group>(i));
+		}
+	} else if (name == "TRIP") {
+		row << "TRIP id=" << vehicle.trip << " ms=" << vehicle.elapsed
+		    << " meters=" << vehicle.distance_units / 360000 << " moving=" << vehicle.data.moving
+		    << " inside=" << (vehicle.inside ? int(*vehicle.inside) : -1);
+	} else if (name == "DTC") {
+		row << "DTC active=" << dem.active() << " history=" << dem.history();
+	} else if (name == "CLEAR") {
+		if (dem.clear_recovered()) {
+			save_diagnostics();
+		}
+		return true;
+	} else if (name == "SELFTEST") {
+		bool ok = gateway.consistent() && bsw::valid(bsw::profile()) && memory.pending.size() <= memory.capacity &&
+			  (!cloud.outstanding || (!memory.pending.empty() &&
+			   memory.pending.front().seq == *cloud.outstanding && cloud.session == Session::online));
+		output.emplace_back(ok ? "SELFTEST PASS" : "SELFTEST FAIL");
+		return ok;
+	} else {
+		return false;
+	}
+	output.push_back(row.str());
+	return true;
+}
+
+void Runtime::diagnostic(std::string_view pdu)
+{
+	const auto reply = bsw::Dcm::diagnostic(pdu, dem);
+	if (!reply.empty()) {
+		output.push_back("UDS " + reply);
+	}
+}
+}

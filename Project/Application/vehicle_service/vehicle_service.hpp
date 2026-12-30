@@ -1,0 +1,23 @@
+#pragma once
+#include "RTE/ports.hpp"
+
+namespace cp::asw {
+struct Vehicle {
+	VehicleData data;
+	std::uint64_t invalid = 0, trip = 0, distance_units = 0;
+	Millis elapsed = 0;
+	std::optional<bool> inside;
+	void receive(Sample sample, Millis now, Outputs &out);
+	void locate(Position fix, Millis now, Outputs &out);
+	void configure(Fence value);
+	void motion(Acceleration sample, Outputs &out);
+	void supply(int mv, Outputs &out);
+	void start_trip(Millis now);
+	void run(Millis now, Mode mode, Outputs &out);
+private:
+	Millis speed_until = 0, soc_until = 0, charge_until = 0, fix_until = 0;
+	Millis start = 0, integrated = 0;
+	unsigned invalid_mask = 0;
+	std::optional<Fence> fence;
+};
+}

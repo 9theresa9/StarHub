@@ -1,0 +1,67 @@
+# Gateway 工程分层与模块归属
+
+沿用 T-Box 工程按 `Project/Application/*_service` 聚合业务的习惯。每个应用服务拥有同名头文件与实现，相关算法可以在同目录继续拆分。根目录的 [main.cpp](../../main.cpp) 调用 C++20 的 [EcuM](../../Project/System/ecum.hpp)。T-Box 源码、工具链及硬件工程不参与构建。
+
+## 从目录定位功能
+
+```text
+gateway-demo/
+├── main.cpp
+├── CMakeLists.txt                  可执行程序、编译选项、CTest
+├── Makefile                        兼容开发命令
+├── Project/
+│   ├── CMakeLists.txt              六个分层静态库
+│   ├── Application/                 应用软件 ASW
+│   │   ├── gateway_service/         帧处理结果、统计与转发故障
+│   │   ├── vehicle_service/         车辆状态、行程、运动、定位与围栏
+│   │   ├── platform_service/        登录、心跳、确认与重试
+│   │   ├── ecall_service/           SOS 锁存和事件
+│   │   └── ota_service/             升级条件与事务状态
+│   ├── RTE/                         类型、事件分发、调度与快照查询
+│   ├── BSW/
+│   │   ├── Communication/           CanIf、PduR、Com
+│   │   ├── Diagnostics/             Dcm、Dem
+│   │   ├── Security/                Csm
+│   │   ├── Storage/                 NvM
+│   │   └── System/                  BswM
+│   ├── Config/
+│   │   ├── vehicle_profile/         通用车型矩阵与路由组
+│   │   └── diagnostics/             故障源与 DTC 映射
+│   ├── Platform/Linux/              os、can、ipc、storage、gnss、bench
+│   └── System/                      EcuM 启动与资源装配
+├── tests/                           architecture、unit、integration、fixtures
+├── tools/                           Linux 台架工具
+├── docs/                            architecture、interfaces、verification
+└── build/                           自动生成，排除在版本控制之外
+```
+
+## 网关调用链
+
+以 `CAN A 123#0102` 为例。
+
+1. [台架命令](../../Project/Platform/Linux/bench/commands.cpp)或 [SocketCAN](../../Project/Platform/Linux/can/socketcan.cpp) 构造帧。两者进入同一个 [RTE 接收入口](../../Project/RTE/events.cpp)。
+2. [CanIf](../../Project/BSW/Communication/canif.cpp) 检查通道与帧类型。[PduR](../../Project/BSW/Communication/pdur.cpp) 对照[车型表](../../Project/Config/vehicle_profile/generic.cpp)检查 ID 和长度，按 BswM 的分组策略决定是否发往 B 口。需要采集时由 [Com](../../Project/BSW/Communication/com.cpp) 解码。
+3. RTE 将处理结果交给 [Gateway](../../Project/Application/gateway_service/gateway_service.cpp)。每次接收计入拒绝、未匹配、长度错误、策略阻止、转发成功、转发失败之一。只有尝试发送的帧能更新 TX 故障。采集单独计数，发送失败仍能产生车辆观测。
+4. [Vehicle](../../Project/Application/vehicle_service/vehicle_service.cpp) 收到速度 513，按 0.01 km/h 计。遥测事件进入 [NvM](../../Project/BSW/Storage/nvm.cpp) 队列。[Platform](../../Project/Application/platform_service/platform_service.cpp) 按会话状态推进发送，平台重试不会再次转发 CAN 帧。
+
+网关计数自检满足 `rx = rejected + unmatched + bad_length + blocked + tx + tx_fail` 及 `collected <= blocked + tx + tx_fail`。运行 `SELFTEST` 可复核。
+
+## 修改入口与依赖约束
+
+| 变更需求 | 修改位置 | 边界 |
+|---|---|---|
+| 新增业务服务 | Application 下新增同名的 `xxx_service/xxx_service.hpp` 和 `.cpp` | 服务只引用自己的头文件和 [RTE 端口](../../Project/RTE/ports.hpp)，跨服务调用由 RTE 装配 |
+| 新增信号或更换矩阵 | Config/vehicle_profile 和 BSW/Communication | 配置使用通信类型。业务组件接收解码后的物理量 |
+| 调整运行顺序或时限 | [RTE 调度](../../Project/RTE/runtime.cpp)及对应服务 | 一个调度线程写入运行状态。Linux 事件循环提供单调时钟 |
+| 新增故障 | [事件配置](../../Project/Config/diagnostics/events.cpp)、BSW/Diagnostics/events.hpp 和 RTE/ports.hpp | 每个事件使用唯一位和三字节 DTC，变更已有标识前评估存量快照兼容性 |
+| 新增诊断查询 | [Dcm](../../Project/BSW/Diagnostics/dcm.cpp)和 [RTE 查询](../../Project/RTE/queries.cpp) | 故障状态由 [Dem](../../Project/BSW/Diagnostics/dem.cpp) 管理 |
+| 替换 Linux 设备或持久化实现 | Platform/Linux 对应子目录 | Linux 头文件和系统调用集中在平台层。BSW 定义记录与保护逻辑 |
+| 更换启动后端 | [System/ecum.cpp](../../Project/System/ecum.cpp) | 启动选择和资源生命周期由 System 管理，运行模式仲裁由 BSW/System 管理 |
+
+## 构建边界
+
+[顶层 CMake](../../CMakeLists.txt) 只启用 CXX。项目内部直接调用 C++ 接口。Linux 系统调用和 libsodium 保留其原生 ABI。安装了 sodium.h 时直接包含该头文件，仅有 libsodium.so.23 时由 Csm 内部声明所需外部函数。
+
+[分层构建清单](../../Project/CMakeLists.txt) 定义六个静态库。ncu_system 负责装配，ncu_linux 对接 ncu_rte，ncu_rte 组合 ncu_application 和 ncu_bsw，ncu_bsw 链接 ncu_config 及 libsodium。新增实现文件时将其加入对应目标。System 只直接引用 BSW 的 NvM 头文件以管理存档生命周期。
+
+执行 `make check-layers` 检查直接依赖和服务目录，再用 `make test` 跑字段、回放和进程测试。测试样例放在 [tests/fixtures](../../tests/fixtures)。

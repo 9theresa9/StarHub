@@ -1,0 +1,28 @@
+#include "System/ecum.hpp"
+#include "BSW/Storage/nvm.hpp"
+#include "Platform/Linux/bench/replay.hpp"
+#include "Platform/Linux/os/reactor.hpp"
+#include "Platform/Linux/os/settings.hpp"
+#include "Platform/Linux/storage/checkpoint.hpp"
+#include "Platform/Linux/storage/image.hpp"
+#include "RTE/runtime.hpp"
+
+namespace cp::system {
+int run()
+{
+	const auto settings = host::read_settings();
+	bsw::NvM memory;
+	host::Storage storage(memory, settings);
+	// 先恢复存档，再构造使用它的 RTE。依赖对象都比运行时活得久。
+	Runtime runtime(memory, [&settings] {
+		if (settings.firmware) {
+			return host::signed_image(*settings.firmware);
+		}
+		return settings.backend == host::Backend::replay;
+	});
+	if (settings.backend == host::Backend::replay) {
+		return host::replay(runtime, storage);
+	}
+	return host::serve(runtime, storage, settings);
+}
+}
