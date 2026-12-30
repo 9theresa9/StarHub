@@ -23,7 +23,8 @@ jobs:
       - name: Install Linux dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libsodium-dev libsystemd-dev ninja-build iproute2
+          sudo apt-get install -y --no-install-recommends libsodium-dev libsystemd-dev ninja-build iproute2 \
+            libcurl4-openssl-dev libssl-dev libmosquitto-dev mosquitto mosquitto-clients
       - name: Configure C++20
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
@@ -34,7 +35,7 @@ jobs:
         if: matrix.check != 'vcan'
         env:
           UBSAN_OPTIONS: halt_on_error=1
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure --output-junit results.xml
       - name: SocketCAN and ISO-TP in a temporary namespace
         if: matrix.check == 'vcan'
         run: |
@@ -44,3 +45,27 @@ jobs:
           sudo modprobe vcan
           sudo modprobe can-isotp
           tools/test-vcan.sh
+      - name: Upload test results
+        if: always() && matrix.check != 'vcan'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: tests-${{ matrix.check }}
+          path: build/results.xml
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Package Linux binaries
+        if: matrix.check == 'host'
+        run: |
+          mkdir -p dist
+          printf '%s\n' "$GITHUB_SHA" > build/REVISION
+          tar -czf dist/ncu-linux-x86_64.tar.gz -C build tbox gateway REVISION
+          cd dist
+          sha256sum ncu-linux-x86_64.tar.gz > SHA256SUMS
+      - name: Upload Linux binaries
+        if: matrix.check == 'host'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ncu-linux-x86_64-${{ github.sha }}
+          path: dist/
+          retention-days: 14
+          if-no-files-found: error

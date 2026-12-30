@@ -19,6 +19,15 @@
 #include <vector>
 
 namespace cp {
+enum class CloudKind { login, heartbeat, upload };
+struct CloudRequest {
+	CloudKind kind;
+	std::uint64_t sequence = 0;
+	unsigned retry = 0;
+	std::string record{};
+};
+
+
 /** @brief 单写者 RTE，连接应用 runnable、BSW 服务和主机输入。 */
 class Runtime final : public Outputs {
 	std::function<bool()> verify_image;
@@ -43,6 +52,8 @@ class Runtime final : public Outputs {
 	bsw::PduR router;
 	bsw::NvM &memory;
 	Millis now = 0;
+	bool cloud_enabled = false;
+	std::optional<CloudRequest> request_out;
 public:
 	void set_transmitter(std::function<bool(const bsw::Frame &)> transmit);
 	void set_tx_online(bool online);
@@ -65,6 +76,10 @@ public:
 	void acceleration(Acceleration sample);
 	void supply(int mv);
 	void sos(bool active);
+	bool awake() const { return power.mode != Mode::sleep; }
+	void enable_cloud() { cloud_enabled = true; }
+	bool uses_cloud() const { return cloud_enabled; }
+	std::optional<CloudRequest> take_request();
 	bool link(bool up);
 	bool login();
 	bool ack(std::uint64_t seq);

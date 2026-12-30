@@ -1,4 +1,6 @@
 #include "Platform/Linux/os/settings.hpp"
+#include <algorithm>
+#include <charconv>
 #include <cstdlib>
 #include <stdexcept>
 
@@ -9,6 +11,49 @@ static std::optional<std::string> environment(const char *name)
 		return std::string(value);
 	}
 	return std::nullopt;
+}
+
+static bool identifier(std::string_view text, bool hostname)
+{
+	return !text.empty() && text.size() <= (hostname ? 253U : 48U) &&
+		std::all_of(text.begin(), text.end(), [hostname](char c) {
+			return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+			       (c >= '0' && c <= '9') || c == '-' || c == (hostname ? '.' : '_');
+		});
+}
+
+static std::optional<CloudConfig> cloud_config(const Settings &settings)
+{
+	const auto mode = environment("NCU_CLOUD");
+	if (!mode) {
+		for (const auto *name : {"NCU_CLOUD_HOST", "NCU_CLOUD_PORT", "NCU_DEVICE_ID",
+					  "NCU_TLS_CA", "NCU_TLS_CERT", "NCU_TLS_KEY", "NCU_CLOUD_LOCATION"}) {
+			if (environment(name)) {
+				throw std::invalid_argument("partial cloud configuration");
+			}
+		}
+		return {};
+	}
+	if ((*mode != "https" && *mode != "mqtts") || settings.backend != Backend::service ||
+	    !settings.outbox || !settings.key_file || settings.outbox->empty()) {
+		throw std::invalid_argument("cloud requires service, encrypted outbox and https or mqtts");
+	}
+	const bool https = *mode == "https";
+	const auto port = environment("NCU_CLOUD_PORT").value_or(https ? "443" : "8883");
+	const auto location = environment("NCU_CLOUD_LOCATION").value_or("0");
+	CloudConfig cfg{https ? Protocol::https : Protocol::mqtts, environment("NCU_CLOUD_HOST").value_or(""),
+			0, environment("NCU_DEVICE_ID").value_or(""), environment("NCU_TLS_CA").value_or(""),
+			environment("NCU_TLS_CERT").value_or(""), environment("NCU_TLS_KEY").value_or(""),
+			location == "1"};
+	const auto end = port.data() + port.size();
+	const auto result = std::from_chars(port.data(), end, cfg.port);
+	if (result.ec != std::errc{} || result.ptr != end || cfg.port < 1 || cfg.port > 65535 ||
+	    !identifier(cfg.device, false) || !identifier(cfg.host, true) ||
+	    (location != "0" && location != "1")) {
+		throw std::invalid_argument("invalid cloud configuration");
+	}
+	validate_credentials(cfg);
+	return cfg;
 }
 
 /** @brief 启动时读取一次。显式设置的空路径与缺省值分开处理，避免误入模拟验签。 */
@@ -45,6 +90,7 @@ Settings read_settings()
 	if (image || signature || key) {
 		settings.firmware = ImageFiles{image.value_or(""), signature.value_or(""), key.value_or("")};
 	}
+	settings.cloud = cloud_config(settings);
 	return settings;
 }
 }

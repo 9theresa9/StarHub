@@ -8,7 +8,7 @@ namespace cp::host {
 struct Settings;
 class Storage {
 	bsw::NvM &memory;
-	std::string path, pending;
+	std::string path, pending, binding;
 	bool recovering = false;
 	std::optional<Fd> lock;
 	std::optional<bsw::Key> key;

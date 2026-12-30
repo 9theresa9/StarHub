@@ -71,6 +71,9 @@ bool command(Runtime &rt, std::string_view line, bool live)
 	if (!(fields >> cmd) || cmd.front() == '#') {
 		return true;
 	}
+	if (rt.uses_cloud() && (cmd == "LINK" || cmd == "LOGIN_OK" || cmd == "ACK")) {
+		return false;
+	}
 	std::array<std::string,5> args;
 	std::size_t n = 0;
 	while (n < args.size() && fields >> args[n]) {

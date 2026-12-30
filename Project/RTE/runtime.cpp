@@ -65,6 +65,11 @@ void Runtime::advance(Millis time)
 	dispatch();
 }
 
+std::optional<CloudRequest> Runtime::take_request()
+{
+	return std::exchange(request_out, std::nullopt);
+}
+
 void Runtime::dispatch()
 {
 	if (bus_a.advance(now)) {
@@ -89,6 +94,16 @@ void Runtime::dispatch()
 		seq = memory.pending.front().seq;
 	}
 	auto tx = cloud.run(now, seq, *this);
+	if (cloud_enabled) {
+		if (tx.login) {
+			request_out = CloudRequest{CloudKind::login};
+		} else if (tx.upload) {
+			request_out = CloudRequest{CloudKind::upload, seq.value(), tx.retry, memory.pending.front().text};
+		} else if (tx.heartbeat && !request_out) {
+			request_out = CloudRequest{CloudKind::heartbeat};
+		}
+		return;
+	}
 	if (tx.login) {
 		output.emplace_back("LOGIN");
 	}

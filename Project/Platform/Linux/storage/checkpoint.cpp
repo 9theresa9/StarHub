@@ -59,10 +59,18 @@ Storage::Storage(bsw::NvM &state, const Settings &settings) : memory(state)
 	if (flock(lock->get(), LOCK_EX | LOCK_NB)) {
 		throw std::runtime_error("outbox already in use");
 	}
+	if (settings.cloud) {
+		binding = "CLOUD1 " + settings.cloud->device + "\n";
+	}
 	pending = path + ".pending";
 	recovering = exists(pending);
 	auto read_snapshot = [&](const std::string &file) {
-		return bsw::unprotect(load_file(file.c_str(), 65536), key ? &*key : nullptr);
+		auto data = bsw::unprotect(load_file(file.c_str(), 65536), key ? &*key : nullptr);
+		if (!data.starts_with(binding)) {
+			throw std::runtime_error("outbox device mismatch");
+		}
+		data.erase(0, binding.size());
+		return data;
 	};
 	if (recovering) {
 		memory.restore(read_snapshot(pending));
@@ -94,7 +102,7 @@ void Storage::commit() const
 	if (!memory.changed || path.empty()) {
 		return;
 	}
-	auto block = bsw::protect(memory.encode(), key ? &*key : nullptr);
+	auto block = bsw::protect(binding + memory.encode(), key ? &*key : nullptr);
 	const auto dir = open_parent(path);
 	auto tmp = path + ".XXXXXX";
 	Fd fd(mkostemp(tmp.data(), O_CLOEXEC));

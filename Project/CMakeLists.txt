@@ -33,6 +33,10 @@ add_library(ncu_linux STATIC
     Platform/Linux/bench/replay.cpp
     Platform/Linux/can/socketcan.cpp
     Platform/Linux/can/cantp.cpp
+    Platform/Linux/cloud/client.cpp
+    Platform/Linux/cloud/https.cpp
+    Platform/Linux/cloud/identity.cpp
+    Platform/Linux/cloud/mqtt.cpp
     Platform/Linux/gnss/nmea.cpp
     Platform/Linux/ipc/controller.cpp
     Platform/Linux/os/fd.cpp
@@ -43,7 +47,8 @@ add_library(ncu_linux STATIC
     Platform/Linux/storage/checkpoint.cpp
     Platform/Linux/storage/files.cpp
     Platform/Linux/storage/image.cpp)
-target_link_libraries(ncu_linux PUBLIC ncu_rte PRIVATE Threads::Threads "${SYSTEMD_LIBRARY}")
+target_link_libraries(ncu_linux PUBLIC ncu_rte PRIVATE CURL::libcurl OpenSSL::SSL OpenSSL::Crypto
+    "${MOSQUITTO_LIBRARY}" Threads::Threads "${SYSTEMD_LIBRARY}")
 
 add_library(ncu_system STATIC System/ecum.cpp)
 target_link_libraries(ncu_system PUBLIC ncu_options PRIVATE ncu_linux)

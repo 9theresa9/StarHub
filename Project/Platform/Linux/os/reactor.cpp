@@ -8,6 +8,7 @@
 #include "Platform/Linux/can/cantp.hpp"
 #include "Platform/Linux/os/supervision.hpp"
 #include "Platform/Linux/os/fault_log.hpp"
+#include "Platform/Linux/cloud/client.hpp"
 #include <cerrno>
 #include <chrono>
 #include <csignal>
@@ -46,6 +47,11 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 	watch(ep.get(), clock.get());
 	watch(ep.get(), signals.get());
 	Supervisor supervisor;
+	std::optional<CloudClient> cloud;
+	if (settings.cloud) {
+		rt.enable_cloud();
+		cloud.emplace(*settings.cloud);
+	}
 	std::optional<FaultLog> log;
 	if (settings.log_dir) {
 		log.emplace(settings.log_dir->c_str());
@@ -85,7 +91,9 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 	auto disconnect = [&] {
 		rt.reset_controller();
 		peer.reset();
-		rt.link(false);
+		if (!cloud) {
+			rt.link(false);
+		}
 	};
 	auto start = std::chrono::steady_clock::now();
 	auto last_cycle = start;
@@ -140,8 +148,16 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 					disconnect();
 				} else {
 					reply = true;
-					accepted = n < 128 && command(rt, {buffer, static_cast<std::size_t>(n)}, true);
+					if (n == 5 && std::string_view(buffer, 5) == "CLOUD") {
+						rt.output.push_back(cloud ? cloud->status() : "CLOUD transport=disabled");
+						accepted = true;
+					} else {
+						accepted = n < 128 && command(rt, {buffer, static_cast<std::size_t>(n)}, true);
+					}
 				}
+			}
+			if (cloud) {
+				cloud->update(rt);
 			}
 			rt.dispatch();
 			const bool periodic = fd == clock.get();
@@ -153,6 +169,9 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 				last_cycle = completed;
 			}
 			storage.commit();
+			if (cloud) {
+				cloud->flush(rt);
+			}
 			for (const auto &message : rt.output) {
 				if (peer && !send_packet(peer->get(), message)) {
 					disconnect();

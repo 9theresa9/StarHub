@@ -1,4 +1,5 @@
 #pragma once
+#include "Platform/Linux/cloud/config.hpp"
 #include <optional>
 #include <string>
 
@@ -20,6 +21,7 @@ struct Settings {
 	std::optional<std::string> outbox;
 	std::optional<std::string> key_file;
 	std::optional<ImageFiles> firmware;
+	std::optional<CloudConfig> cloud;
 };
 
 Settings read_settings();

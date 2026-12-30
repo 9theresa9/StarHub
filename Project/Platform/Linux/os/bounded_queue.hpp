@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <mutex>
 #include <optional>
+#include <utility>
 
 namespace cp::host {
 /** @brief 固定容量，生产者不等待空位。关闭后消费者排空存量并退出。 */
@@ -15,6 +16,16 @@ class BoundedQueue {
 	std::condition_variable ready;
 	std::size_t first = 0, used = 0;
 	bool closed = false;
+	std::optional<T> take()
+	{
+		if (used == 0) {
+			return {};
+		}
+		auto value = std::move(slots[first]);
+		first = (first + 1) % Capacity;
+		--used;
+		return value;
+	}
 public:
 	bool push(const T &value)
 	{
@@ -32,13 +43,13 @@ public:
 	{
 		std::unique_lock lock(mutex);
 		ready.wait(lock, [&] { return closed || used != 0; });
-		if (used == 0) {
-			return {};
-		}
-		auto value = slots[first];
-		first = (first + 1) % Capacity;
-		--used;
-		return value;
+		return take();
+	}
+
+	std::optional<T> try_pop()
+	{
+		std::lock_guard lock(mutex);
+		return take();
 	}
 
 	void close()
