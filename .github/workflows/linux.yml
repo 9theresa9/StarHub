@@ -4,6 +4,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      soak_seconds:
+        description: Mixed load duration in seconds (5 to 600)
+        type: number
+        default: 300
 
 permissions:
   contents: read
@@ -46,6 +51,12 @@ jobs:
           sudo modprobe vcan
           sudo modprobe can-isotp
           tools/test-vcan.sh
+      - name: VLAN, SOME/IP-SD and gPTP in isolated namespaces
+        if: matrix.check == 'vcan'
+        run: |
+          sudo apt-get install -y --no-install-recommends linuxptp
+          sudo modprobe 8021q
+          tools/test-ethernet.sh
       - name: Upload test results
         if: always() && matrix.check != 'vcan'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -65,6 +76,11 @@ jobs:
           cmake -S "$parent" -B "$parent/build" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF
           cmake --build "$parent/build" --target tbox --parallel 2
           python3 tests/integration/benchmark.py "$parent/build/tbox" build/tbox | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Concurrent CAN, DoIP and authenticated snapshot soak
+        if: matrix.check == 'host'
+        env:
+          SECONDS_TO_TEST: ${{ inputs.soak_seconds || 30 }}
+        run: python3 tests/integration/soak.py build/tbox "$SECONDS_TO_TEST"
       - name: Package Linux binaries
         if: matrix.check == 'host'
         run: |
