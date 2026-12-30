@@ -141,12 +141,20 @@ Settings read_settings()
 	const auto directory = environment("NCU_RECORD_DIR");
 	const auto kib = number_option("NCU_RECORD_KIB", 4, 1048576);
 	const auto copies = number_option("NCU_RECORD_FILES", 0, 64);
+	const auto events = number_option("NCU_EVENTS", 0, 1).value_or(0);
+	const auto pre = number_option("NCU_EVENT_PRE_MS", 0, 60000);
+	const auto post = number_option("NCU_EVENT_POST_MS", 0, 60000);
+	const auto frames = number_option("NCU_EVENT_FRAMES", 1, 131072);
+	if (!events && (pre || post || frames)) {
+		throw std::invalid_argument("event options require NCU_EVENTS=1");
+	}
 	if (copies == 1) {
 		throw std::invalid_argument("recording needs at least two segments or archive mode");
 	}
 	if (directory && !directory->empty()) {
-		settings.recorder = RecorderConfig{*directory, kib.value_or(65536) * 1024U, copies.value_or(8)};
-	} else if (directory || kib || copies) {
+		settings.recorder = RecorderConfig{*directory, kib.value_or(65536) * 1024U, copies.value_or(8),
+			pre.value_or(10000), post.value_or(20000), events ? frames.value_or(32768) : 0};
+	} else if (directory || kib || copies || events) {
 		throw std::invalid_argument("recording requires a private directory");
 	}
 	settings.signals = environment("NCU_SIGNALS");

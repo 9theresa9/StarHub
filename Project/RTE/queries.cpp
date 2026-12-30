@@ -52,6 +52,9 @@ bool Runtime::signal_value(std::string_view name)
 bool Runtime::query(std::string_view name)
 {
 	std::ostringstream row;
+	if (name == "MARK") {
+		return record_trigger && record_trigger(Trigger::manual, now);
+	}
 	if (name == "STATUS") {
 		status();
 		return true;

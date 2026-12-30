@@ -56,10 +56,11 @@ add_library(ncu_linux STATIC
     Platform/Linux/os/supervision.cpp
     Platform/Linux/recorder/capture.cpp
     Platform/Linux/recorder/storage.cpp
+    Platform/Linux/recorder/incident.cpp
     Platform/Linux/storage/checkpoint.cpp
     Platform/Linux/storage/files.cpp
     Platform/Linux/storage/image.cpp)
-target_link_libraries(ncu_linux PUBLIC ncu_rte PRIVATE CURL::libcurl OpenSSL::SSL OpenSSL::Crypto
+target_link_libraries(ncu_linux PUBLIC ncu_rte PRIVATE ZLIB::ZLIB CURL::libcurl OpenSSL::SSL OpenSSL::Crypto
     "${MOSQUITTO_LIBRARY}" Threads::Threads "${SYSTEMD_LIBRARY}")
 
 add_library(ncu_system STATIC System/ecum.cpp)

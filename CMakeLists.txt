@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(NCU_SANITIZE "Run with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
 find_package(Threads REQUIRED)
+find_package(ZLIB REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(CURL 7.85 REQUIRED)
 find_library(MOSQUITTO_LIBRARY NAMES mosquitto REQUIRED)

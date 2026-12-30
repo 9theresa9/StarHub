@@ -24,6 +24,7 @@ struct RecorderConfig {
 	std::string folder;
 	std::size_t limit;
 	unsigned files;
+	unsigned pre_ms, post_ms, event_frames;
 };
 
 struct ModemConfig {

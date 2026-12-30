@@ -29,7 +29,7 @@ jobs:
       - name: Install Linux dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libsodium-dev libsystemd-dev ninja-build iproute2 \
+          sudo apt-get install -y --no-install-recommends libsodium-dev zlib1g-dev libsystemd-dev ninja-build iproute2 \
             libcurl4-openssl-dev libssl-dev libmosquitto-dev mosquitto mosquitto-clients
       - name: Configure C++20
         run: |
@@ -110,7 +110,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends cppcheck valgrind ninja-build python3-venv \
-            libsodium-dev libsystemd-dev libcurl4-openssl-dev libssl-dev libmosquitto-dev
+            libsodium-dev zlib1g-dev libsystemd-dev libcurl4-openssl-dev libssl-dev libmosquitto-dev
           python3 -m venv "$RUNNER_TEMP/quality"
           echo "$RUNNER_TEMP/quality/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/quality/bin/pip" install cantools==40.2.1 gcovr==8.3

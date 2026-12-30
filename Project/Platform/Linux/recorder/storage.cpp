@@ -82,7 +82,8 @@ void Recorder::rotate()
 }
 
 Recorder::Recorder(const RecorderConfig &config, bool live)
-	: cfg(config), directory(open(cfg.folder.c_str(), O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_CLOEXEC))
+	: cfg(config), directory(open(cfg.folder.c_str(), O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_CLOEXEC)),
+	  incident(cfg, directory.get(), header)
 {
 	struct stat info{};
 	const int dir = directory.get();
@@ -168,6 +169,9 @@ bool Recorder::append(const Entry &entry)
 		}
 	}
 	row[size++] = '\n';
+	if (cfg.event_frames) {
+		incident.frame(entry.at, {row, size});
+	}
 	if (!file || bytes + size > cfg.limit) {
 		rotate();
 	}
@@ -193,7 +197,11 @@ void Recorder::store()
 			sync = Clock::now() + std::chrono::seconds(1);
 		}
 		try {
-			if (entry) {
+			if (!entry && !drained) {
+				incident.expire(Incident::now());
+			} else if (entry && entry->trigger != Trigger::none) {
+				incident.trigger(entry->trigger, entry->at);
+			} else if (entry) {
 				if (failed || !append(*entry)) {
 					failed = true;
 					++errors;

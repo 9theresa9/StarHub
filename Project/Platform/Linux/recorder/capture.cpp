@@ -14,6 +14,9 @@ std::unique_ptr<Recorder> Recorder::attach(Runtime &rt, const Settings &settings
 		return {};
 	}
 	auto instance = std::make_unique<Recorder>(*settings.recorder, settings.backend != Backend::replay);
+	if (settings.recorder->event_frames) {
+		rt.record_trigger = [p = instance.get()](Trigger reason, Millis at) { return p->mark(reason, at); };
+	}
 	rt.record_status = [p = instance.get()] { return p->status(); };
 	rt.record_bench = [p = instance.get()](const bsw::Frame &frame, Millis time, bool tx) {
 		p->bench(frame, time, tx);
@@ -21,8 +24,26 @@ std::unique_ptr<Recorder> Recorder::attach(Runtime &rt, const Settings &settings
 	return instance;
 }
 
-void Recorder::submit(const Entry &entry)
+bool Recorder::mark(Trigger reason, Millis time)
 {
+	if (!input) {
+		return incident.trigger(reason, time);
+	}
+	Entry entry{};
+	entry.trigger = reason;
+	entry.at = Incident::now();
+	if (!queue.push(entry)) {
+		++incident.errors;
+		return false;
+	}
+	return true;
+}
+
+void Recorder::submit(Entry &entry)
+{
+	if (cfg.event_frames) {
+		entry.at = Incident::now();
+	}
 	++captured;
 	if (!queue.push(entry)) {
 		++dropped;
@@ -33,6 +54,7 @@ void Recorder::bench(const bsw::Frame &frame, Millis ms, bool tx)
 {
 	Entry entry{};
 	entry.ns = ms;
+	entry.at = ms;
 	entry.channel = frame.bus;
 	entry.tx = tx;
 	entry.frame.can_id = frame.id;
@@ -130,10 +152,14 @@ std::string Recorder::status() const
 	out << "RECORDER captured=" << captured.load() << " written=" << written.load()
 	    << " queue_lost=" << dropped.load() << " kernel_lost=" << kernel_lost.load()
 	    << " errors=" << errors.load() << " rotations=" << rotations.load();
+	if (cfg.event_frames) {
+		out << " triggers=" << incident.triggers.load() << " clips=" << incident.clips.load()
+		    << " pre_evicted=" << incident.evicted.load() << " event_errors=" << incident.errors.load();
+	}
 	return out.str();
 }
 
-void Recorder::finish()
+void Recorder::finish(Millis time)
 {
 	if (finished) {
 		return;
@@ -149,6 +175,7 @@ void Recorder::finish()
 	} else if (file && fdatasync(file->get())) {
 		++errors;
 	}
+	incident.finish(input ? Incident::now() : time);
 }
 
 Recorder::~Recorder()

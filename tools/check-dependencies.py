@@ -6,7 +6,7 @@ out = Path("quality/licenses")
 out.mkdir(parents=True, exist_ok=True)
 with Path("quality/packages.tsv").open("w") as inventory:
     inventory.write("package\tversion\tarchitecture\tlicense_notice\n")
-    for package in ("libstdc++6", "libsodium-dev", "libsystemd-dev", "libssl-dev",
+    for package in ("libstdc++6", "zlib1g-dev", "libsodium-dev", "libsystemd-dev", "libssl-dev",
                     "libcurl4-openssl-dev", "libmosquitto-dev"):
         info = subprocess.check_output(["dpkg-query", "-W", "-f=${Package}\t${Version}\t${Architecture}",
                                         package], text=True)

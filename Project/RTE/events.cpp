@@ -4,6 +4,9 @@
 namespace cp {
 void Runtime::publish(Event event)
 {
+	if (record_trigger && (event == Event::impact || event == Event::sos)) {
+		record_trigger(event == Event::impact ? Trigger::impact : Trigger::sos, now);
+	}
 	static constexpr std::array labels{"VEHICLE","BATTERY","ALARM","POSITION","ENTER","EXIT",
 					   "IMPACT","MOTION","PERIODIC","POWER","SOS","CHARGING","SUPPLY",
 					   "TRIP_END","OVERSPEED","ALARM_CLEAR"};

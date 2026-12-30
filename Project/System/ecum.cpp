@@ -34,7 +34,7 @@ int run()
 		auto recorder = host::Recorder::attach(runtime, settings);
 		const int result = host::replay(runtime, storage);
 		if (recorder) {
-			recorder->finish();
+			recorder->finish(runtime.time_ms());
 			std::cout << recorder->status() << std::endl;
 		}
 		return result;

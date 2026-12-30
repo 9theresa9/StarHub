@@ -5,6 +5,7 @@
 
 namespace cp {
 using Millis = std::uint64_t;
+enum class Trigger { none, manual, impact, sos };
 enum class Access { offline, absent, locked, searching, occupied, lte, nr };
 struct Radio {
 	Access access = Access::offline;

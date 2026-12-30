@@ -3,6 +3,7 @@
 #include "Platform/Linux/os/fd.hpp"
 #include "Platform/Linux/os/settings.hpp"
 #include "BSW/Communication/types.hpp"
+#include "Platform/Linux/recorder/incident.hpp"
 #include <atomic>
 #include <memory>
 #include <linux/can.h>
@@ -15,6 +16,8 @@ namespace cp::host {
 class Recorder {
 	struct Entry {
 		std::uint64_t ns = 0;
+		Millis at = 0;
+		Trigger trigger = Trigger::none;
 		int index = 0;
 		char channel = 0;
 		bool tx = false, fd = false;
@@ -22,6 +25,7 @@ class Recorder {
 	};
 	const RecorderConfig cfg;
 	Fd directory;
+	Incident incident;
 	std::optional<Fd> input, file;
 	BoundedQueue<Entry, 8192> queue;
 	std::atomic_uint64_t captured{}, written{}, dropped{}, kernel_lost{}, errors{}, rotations{};
@@ -32,7 +36,8 @@ class Recorder {
 	std::string archive;
 	bool finished = false;
 	std::jthread writer, reader;
-	void submit(const Entry &entry);
+	void submit(Entry &entry);
+	bool mark(Trigger reason, Millis time);
 	void capture(std::stop_token stop);
 	bool receive();
 	void store();
@@ -44,6 +49,6 @@ public:
 	~Recorder();
 	void bench(const bsw::Frame &frame, Millis ms, bool tx);
 	std::string status() const;
-	void finish();
+	void finish(Millis time = 0);
 };
 }

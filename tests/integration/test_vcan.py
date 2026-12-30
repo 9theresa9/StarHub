@@ -100,10 +100,11 @@ with socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) as source, \
 
 # 独立旁路记录仪不依赖转发使能或路由白名单。
 import csv
+import gzip
 import tempfile
 
 with tempfile.TemporaryDirectory() as directory:
-    with service(NCU_RECORD_DIR=directory) as peer, \
+    with service(NCU_RECORD_DIR=directory, NCU_EVENTS="1") as peer, \
          socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) as a, \
          socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) as b:
         a.bind(("vcan0",))
@@ -121,8 +122,11 @@ with tempfile.TemporaryDirectory() as directory:
                 break
             time.sleep(0.01)
         assert "captured=260 written=260 queue_lost=0 kernel_lost=0 errors=0" in counters, counters
+        send(peer, "MARK")
     with (Path(directory) / "ncu-can-0.csv").open() as stream:
         rows = list(csv.DictReader(stream))
+    with gzip.open(next(Path(directory).glob("*-manual-partial.csv.gz")), "rt") as stream:
+        assert list(csv.DictReader(stream)) == rows
     assert len(rows) == 260 and all(int(r["time"]) > 0 for r in rows)
     assert [int.from_bytes(bytes.fromhex(r["data"]), "little") for r in rows
             if r["id"] == "00000456"] == list(range(256))

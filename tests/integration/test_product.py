@@ -1,4 +1,5 @@
 import csv
+import gzip
 """Synthetic vehicle profile and power transitions via the public runtime."""
 from pathlib import Path
 import sys
@@ -24,6 +25,28 @@ class Product(unittest.TestCase):
             self.assertEqual(rows[2]["channel"], "B")
             self.assertEqual(rows[-1]["time"], "31000")
             self.assertEqual(rows[-1]["length"], "0")
+
+    def test_incident_window(self):
+        with tempfile.TemporaryDirectory() as folder:
+            options = dict(NCU_RECORD_DIR=folder, NCU_EVENTS="1",
+                           NCU_EVENT_PRE_MS="100", NCU_EVENT_POST_MS="100")
+            out = run("CAN A 555#00\nTICK 1\nCAN A 555#01\nTICK 100\nMARK\nCAN A 555#02\n"
+                      "TICK 100\nIMU 0 0 4500\nSOS\nTICK 100\nCAN A 555#03\nTICK 1\nCAN A 555#04\n"
+                      "MARK\n", **options)
+            self.assertIn("triggers=4 clips=2 pre_evicted=0 event_errors=0", out)
+            files = list(Path(folder).glob("*-manual-impact-sos.csv.gz"))
+            self.assertEqual(len(files), 1)
+            with gzip.open(files[0], "rt") as stream:
+                self.assertEqual([r["data"] for r in csv.DictReader(stream)], ["01", "02", "03"])
+            self.assertEqual(len(list(Path(folder).glob("*-manual-partial.csv.gz"))), 1)
+            self.assertFalse(list(Path(folder).glob("*.part")))
+            out = run("CAN A 555#10\nCAN A 555#11\nMARK\nTICK 100\n",
+                      NCU_EVENT_FRAMES="1", **options)
+            self.assertIn("pre_evicted=1 event_errors=0", out)
+            self.assertEqual(len(list(Path(folder).glob("*-manual-partial.csv.gz"))), 2)
+            run("MARK\n", 2, NCU_RECORD_DIR=folder)
+            run("", 1, NCU_RECORD_DIR=folder, NCU_EVENT_PRE_MS="3")
+            run("", 1, NCU_EVENTS="1")
 
     def test_archive_keeps_every_segment(self):
         with tempfile.TemporaryDirectory() as folder:
