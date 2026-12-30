@@ -52,3 +52,29 @@ def check_delivery(peer, responder, transport):
     for retry, message in enumerate(responder.uploads):
         assert f" UPLOAD 1 {retry} POSITION " in message
         assert " lat=" not in message and " lon=" not in message
+
+
+class Commands:
+    """Return one command per poll. Store every result for cross-transport checks."""
+    def __init__(self, *commands):
+        import queue
+        self.pending = queue.Queue()
+        self.results = queue.Queue()
+        for command in commands:
+            self.pending.put(command)
+
+    def __call__(self, request):
+        import queue
+        if " POLL " not in request:
+            return reply(request)
+        prefix, body = request.split(" POLL ", 1)
+        self.results.put(body)
+        try:
+            return prefix + " CMD " + self.pending.get_nowait()
+        except queue.Empty:
+            return prefix + " IDLE"
+
+    def expect(self, start):
+        result = self.results.get(timeout=5)
+        assert result.startswith(start), (start, result)
+        return result

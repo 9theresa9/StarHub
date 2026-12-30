@@ -55,7 +55,7 @@ public:
 		option(CURLOPT_WRITEDATA, &reply);
 	}
 
-	Outcome exchange(const Exchange &message) override
+	Outcome exchange(Exchange &message) override
 	{
 		reply.clear();
 		option(CURLOPT_POSTFIELDS, message.request.c_str());

@@ -43,7 +43,7 @@ if(BUILD_TESTING)
     add_test(NAME queue COMMAND test_queue)
     add_test(NAME layers COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/architecture/check_layers.py")
-    foreach(suite IN ITEMS replay native cloud ethernet product)
+    foreach(suite IN ITEMS replay native cloud commands ethernet product)
         add_test(NAME ${suite} COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/test_${suite}.py" "$<TARGET_FILE:tbox>")
         set_tests_properties(${suite} PROPERTIES TIMEOUT 90)

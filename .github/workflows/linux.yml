@@ -129,7 +129,7 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="--coverage -fprofile-update=atomic"
           cmake --build build --parallel 2
-          ctest --test-dir build --output-on-failure -R '^(signals|layers|queue|native|replay|product|ethernet)$'
+          ctest --test-dir build --output-on-failure -R '^(signals|layers|queue|native|replay|commands|product|ethernet)$'
           dbus-run-session -- python3 tests/integration/test_bluez.py build/tbox
           gcovr --root . --filter 'Project/' --html-details quality/coverage.html --xml quality/coverage.xml --print-summary
       - name: Check queue synchronization

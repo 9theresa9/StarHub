@@ -34,7 +34,7 @@ class Gatt final : public Transport {
 			sd_bus_call(bus, call.value, 0, nullptr, nullptr) >= 0;
 	}
 
-	Outcome receive(sd_bus *bus, const Exchange &message, Clock::time_point deadline) const
+	Outcome receive(sd_bus *bus, Exchange &message, Clock::time_point deadline) const
 	{
 		while (Clock::now() < deadline) {
 			Message reply;
@@ -64,7 +64,7 @@ public:
 		load_secret(endpoint.key_file.c_str(), key.bytes());
 	}
 
-	Outcome exchange(const Exchange &message) override
+	Outcome exchange(Exchange &message) override
 	{
 		const auto deadline = Clock::now() + std::chrono::milliseconds(2200);
 		DeviceConnection device;

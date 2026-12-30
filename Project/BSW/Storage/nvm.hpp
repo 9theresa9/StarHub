@@ -17,6 +17,9 @@ struct NvM {
 	void pop();
 	bool changed = false;
 	std::string diagnostics;
+	std::uint64_t command_id = 0;
+	unsigned report_ms = 10000;
+	std::string command_result = "NONE";
 	std::string encode() const;
 	void restore(std::string_view data);
 };

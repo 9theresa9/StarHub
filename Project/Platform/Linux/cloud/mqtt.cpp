@@ -15,7 +15,7 @@ class Mqtt final : public Transport {
 	std::mutex mutex;
 	std::condition_variable changed;
 	bool ready = false, failed = false;
-	const Exchange *pending = nullptr;
+	Exchange *pending = nullptr;
 	std::optional<Outcome> result;
 
 	static void connected(mosquitto *mosq, void *context, int rc)
@@ -89,7 +89,7 @@ public:
 		mosquitto_loop_stop(client.get(), false);
 	}
 
-	Outcome exchange(const Exchange &message) override
+	Outcome exchange(Exchange &message) override
 	{
 		const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(2200);
 		std::unique_lock lock(mutex);

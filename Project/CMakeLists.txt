@@ -24,6 +24,7 @@ target_link_libraries(ncu_bsw PUBLIC ncu_options PRIVATE ncu_config "${SODIUM_LI
 
 add_library(ncu_application STATIC
     Application/peripheral_service/peripheral_service.cpp
+    Application/command_service/command_service.cpp
     Application/ecall_service/ecall_service.cpp
     Application/gateway_service/gateway_service.cpp
     Application/network_service/network_service.cpp
@@ -33,7 +34,7 @@ add_library(ncu_application STATIC
     Application/vehicle_service/vehicle_service.cpp)
 target_link_libraries(ncu_application PUBLIC ncu_options)
 
-add_library(ncu_rte STATIC RTE/events.cpp RTE/queries.cpp RTE/runtime.cpp)
+add_library(ncu_rte STATIC RTE/commands.cpp RTE/events.cpp RTE/queries.cpp RTE/runtime.cpp)
 target_link_libraries(ncu_rte PUBLIC ncu_application ncu_bsw)
 
 add_library(ncu_linux STATIC

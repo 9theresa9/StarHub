@@ -1,5 +1,6 @@
 #pragma once
 #include "Platform/Linux/communication/config.hpp"
+#include "RTE/ports.hpp"
 #include <optional>
 #include <cstdint>
 #include <string>
@@ -32,6 +33,7 @@ struct ModemConfig {
 };
 
 struct Settings {
+	CommandPolicy commands = CommandPolicy::disabled;
 	bool virtual_ble = false, battery_sensor = false;
 	std::optional<std::string> ble_path;
 	bool virtual_modem = false;

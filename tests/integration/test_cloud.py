@@ -352,6 +352,19 @@ class Cloud(unittest.TestCase):
                 publish(reply(renewal))
                 self.assertIn("state=VALID", wait_for(peer, "generation=2", "CERT"))
 
+            with service(**self.options, NCU_COMMANDS="read") as peer:
+                login = sub.stdout.readline().strip()
+                self.assertTrue(login.endswith(" LOGIN"))
+                publish(reply(login))
+                poll = sub.stdout.readline().strip()
+                self.assertTrue(poll.endswith(" POLL 0 NONE"), poll)
+                prefix = poll.split(" POLL ")[0]
+                publish(prefix + " CMD 1 GET VEHICLE")
+                result = sub.stdout.readline().strip()
+                self.assertIn(" POLL 1 OK VEHICLE ", result)
+                publish(result.split(" POLL ")[0] + " IDLE")
+                self.assertIn("last=1", send(peer, "COMMANDS"))
+
 
 if __name__ == "__main__":
     sys.argv.pop(1)

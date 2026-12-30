@@ -1,5 +1,6 @@
 #pragma once
 #include "RTE/ports.hpp"
+#include "Application/command_service/command_service.hpp"
 #include "Application/peripheral_service/peripheral_service.hpp"
 #include "Application/network_service/network_service.hpp"
 #include "BSW/Communication/someip.hpp"
@@ -23,7 +24,7 @@
 #include <vector>
 
 namespace cp {
-enum class MessageKind { login, heartbeat, upload };
+enum class MessageKind { login, heartbeat, upload, poll };
 struct SessionRequest {
 	MessageKind kind;
 	std::uint64_t sequence = 0;
@@ -36,6 +37,7 @@ struct SessionRequest {
 class Runtime final : public Outputs {
 	std::function<bool()> verify_image;
 	asw::PeripheralService peripheral;
+	asw::CommandService commands;
 	asw::Gateway gateway;
 	asw::Network network;
 	asw::Vehicle vehicle;
@@ -93,13 +95,16 @@ public:
 	void supply(int mv);
 	void sos(bool active);
 	bool awake() const { return power.mode != Mode::sleep; }
-	void enable_transport(bool needs_network)
+	void enable_transport(bool needs_network, CommandPolicy policy)
 	{
+		commands.policy = policy;
 		transport_enabled = true;
 		requires_network = needs_network;
 	}
 	bool uses_transport() const { return transport_enabled; }
 	std::optional<SessionRequest> take_request();
+	std::optional<SessionRequest> command_poll() const;
+	bool accept_command(std::uint64_t previous, std::string_view text);
 	void enable_peripheral(bool simulated) { peripheral.enabled = true; peripheral.simulated = simulated; }
 	void peripheral_sample(PeripheralSample sample) { peripheral.observe(sample, now); }
 	bool simulate_peripheral(PeripheralSample sample);

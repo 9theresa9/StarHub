@@ -10,6 +10,7 @@ struct PeripheralSample {
 	PeripheralState state = PeripheralState::offline;
 	int percent = -1;
 };
+enum class CommandPolicy { disabled, read, manage, bench };
 enum class Trigger { none, manual, impact, sos };
 enum class Access { offline, absent, locked, searching, occupied, lte, nr };
 struct Radio {

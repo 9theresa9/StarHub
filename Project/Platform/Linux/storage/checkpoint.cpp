@@ -87,7 +87,7 @@ Storage::Storage(bsw::NvM &state, const Settings &settings) : memory(state)
 		previous.restore(read_snapshot(path));
 		if (!recovering) {
 			memory = std::move(previous);
-		} else if (memory.sequence < previous.sequence ||
+		} else if (memory.command_id < previous.command_id || memory.sequence < previous.sequence ||
 			   memory.sequence - memory.pending.size() < previous.sequence - previous.pending.size()) {
 			throw std::runtime_error("stale pending checkpoint");
 		}

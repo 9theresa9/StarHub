@@ -4,8 +4,32 @@
 #include <mosquitto.h>
 #include <openssl/rand.h>
 #include <stdexcept>
+#include <utility>
 
 namespace cp::host {
+/** @brief 普通回执精确匹配。仅 POLL 可携带下一条命令，回调中不做堆分配。 */
+bool Exchange::matches(std::string_view response)
+{
+	if (response == expected) {
+		return true;
+	}
+	if (command_prefix.empty() || !response.starts_with(command_prefix)) {
+		return false;
+	}
+	response.remove_prefix(command_prefix.size());
+	if (response.empty() || response.size() >= command.size() || response.front() == ' ' ||
+	    response.back() == ' ' || response.find("  ") != response.npos) {
+		return false;
+	}
+	for (const char ch : response) {
+		if ((ch < 'A' || ch > 'Z') && (ch < '0' || ch > '9') && ch != '_' && ch != ' ') {
+			return false;
+		}
+	}
+	std::copy(response.begin(), response.end(), command.begin());
+	return true;
+}
+
 namespace {
 struct Libraries {
 	Libraries()
@@ -45,6 +69,13 @@ Exchange encode(const CommunicationConfig &cfg, const SessionRequest &request)
 		return {prefix + "HEARTBEAT", prefix + "PONG"};
 	}
 	const auto seq = std::to_string(request.sequence);
+	if (request.kind == MessageKind::poll) {
+		Exchange message{prefix + "POLL " + seq + " " + request.record, prefix + "IDLE"};
+		if (request.sequence != UINT64_MAX) {
+			message.command_prefix = prefix + "CMD " + std::to_string(request.sequence + 1) + " ";
+		}
+		return message;
+	}
 	auto payload = request.record;
 	if (!cfg.location) {
 		const auto coordinates = payload.find(" lat=");
@@ -98,6 +129,7 @@ void SessionClient::run()
 		}
 		const auto &request = *job->request;
 		auto outcome = Outcome::failed;
+		std::string command;
 		try {
 			auto *transport = local.get();
 			if (job->identity && job->identity->valid(std::time(nullptr))) {
@@ -110,7 +142,11 @@ void SessionClient::run()
 				transport = channel.get();
 			}
 			if (transport && job->epoch == epoch.load()) {
-				outcome = transport->exchange(encode(cfg, request));
+				auto message = encode(cfg, request);
+				outcome = transport->exchange(message);
+				if (outcome == Outcome::accepted) {
+					command = message.command.data();
+				}
 			}
 		} catch (const std::exception &) {
 			outcome = Outcome::failed;
@@ -119,12 +155,14 @@ void SessionClient::run()
 			channel.reset();
 			in_use.reset();
 		}
-		results.push({job->epoch, request.kind, request.sequence, outcome});
+		results.push({job->epoch, request.kind, request.sequence, outcome, std::move(command)});
 	}
 }
 
 void SessionClient::reset()
 {
+	poll_sent.reset();
+	next_poll = 0;
 	jobs.push({Action::disconnect, ++epoch});
 }
 
@@ -215,6 +253,19 @@ void SessionClient::update(Runtime &rt)
 		if (reply->epoch != epoch.load()) {
 			continue;
 		}
+		if (reply->kind == MessageKind::poll) {
+			const bool stale = !poll_sent || rt.time_ms() - *poll_sent >= 3000;
+			poll_sent.reset();
+			if (stale || reply->outcome == Outcome::rejected) {
+				++rejected;
+				continue;
+			}
+			if (reply->outcome == Outcome::accepted && !reply->command.empty() &&
+			    !rt.accept_command(reply->sequence, reply->command)) {
+				++rejected;
+				continue;
+			}
+		}
 		if (reply->outcome != Outcome::accepted) {
 			if (reply->outcome == Outcome::rejected) {
 				++rejected;
@@ -247,7 +298,17 @@ void SessionClient::update(Runtime &rt)
 void SessionClient::flush(Runtime &rt)
 {
 	auto request = rt.take_request();
-	if (!request || !rt.transport_ready() || blocked || (candidate && request->kind != MessageKind::login)) {
+	if (!rt.transport_ready() || blocked) {
+		return;
+	}
+	if (!request && !candidate && !poll_sent && rt.time_ms() >= next_poll) {
+		request = rt.command_poll();
+		if (request) {
+			poll_sent = rt.time_ms();
+			next_poll = rt.time_ms() + 1000;
+		}
+	}
+	if (!request || (candidate && request->kind != MessageKind::login)) {
 		return;
 	}
 	if (!jobs.push({Action::send, epoch.load(), candidate ? candidate : active, std::move(request)})) {

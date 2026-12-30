@@ -232,6 +232,20 @@ Settings read_settings()
 		settings.firmware = ImageFiles{image.value_or(""), signature.value_or(""), key.value_or("")};
 	}
 	settings.communication = communication_config(settings);
+	if (const auto access = environment("NCU_COMMANDS")) {
+		if (!settings.communication) {
+			throw std::invalid_argument("commands require authenticated transport");
+		}
+		if (*access == "read") {
+			settings.commands = CommandPolicy::read;
+		} else if (*access == "manage") {
+			settings.commands = CommandPolicy::manage;
+		} else if (*access == "bench" && !settings.with_bus) {
+			settings.commands = CommandPolicy::bench;
+		} else {
+			throw std::invalid_argument("invalid command policy");
+		}
+	}
 	settings.ethernet = ethernet_config(settings.backend);
 	settings.cpu = number_option("NCU_CPU", 0, 1023);
 	settings.rr_priority = number_option("NCU_RR_PRIORITY", 1, 99);

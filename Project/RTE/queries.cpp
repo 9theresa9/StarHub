@@ -58,6 +58,10 @@ bool Runtime::query(std::string_view name)
 	if (name == "STATUS") {
 		status();
 		return true;
+	} else if (name == "COMMANDS") {
+		row << "COMMANDS policy=" << commands.name() << " last=" << memory.command_id
+		    << " report_ms=" << memory.report_ms << " virtual_find=" << commands.finding()
+		    << " denied=" << commands.denied;
 	} else if (name == "RECORDER") {
 		output.push_back(record_status ? record_status() : "RECORDER disabled");
 		return true;

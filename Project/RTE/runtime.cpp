@@ -104,8 +104,9 @@ void Runtime::dispatch()
 	}
 	if (power.mode == Mode::driving && now >= next_report) {
 		publish(Event::periodic);
-		next_report = now + 10000;
+		next_report = now + memory.report_ms;
 	}
+	commands.run(now, conditions(), vehicle.data);
 	std::optional<std::uint64_t> seq;
 	if (!memory.pending.empty()) {
 		seq = memory.pending.front().seq;

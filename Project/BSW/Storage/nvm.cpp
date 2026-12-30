@@ -29,11 +29,50 @@ std::string NvM::encode() const
 	for (const auto &record : pending) {
 		data += record.text + "\n";
 	}
+	if (command_id) {
+		data = "CMD1 " + std::to_string(command_id) + " " + std::to_string(report_ms) +
+			" " + command_result + "\n" + data;
+	}
 	return data;
+}
+
+/** @brief 可选的命令处理进度与队列一起原子提交，兼容历史 DM1 快照。 */
+static void restore_commands(NvM &state, std::string_view &data)
+{
+	if (!data.starts_with("CMD1 ")) {
+		return;
+	}
+	data.remove_prefix(5);
+	auto number = [&](auto &value) {
+		const auto end = data.find(' ');
+		if (end == data.npos) {
+			throw std::runtime_error("missing command metadata");
+		}
+		const auto result = std::from_chars(data.data(), data.data() + end, value);
+		if (result.ec != std::errc{} || result.ptr != data.data() + end) {
+			throw std::runtime_error("invalid command metadata");
+		}
+		data.remove_prefix(end + 1);
+	};
+	number(state.command_id);
+	number(state.report_ms);
+	const auto end = data.find('\n');
+	if (!state.command_id || state.report_ms < 1000 || state.report_ms > 60000 ||
+	    end == 0 || end > 192 || !data.substr(end + 1).starts_with("DM1 ")) {
+		throw std::runtime_error("invalid command state");
+	}
+	state.command_result = data.substr(0, end);
+	for (const char ch : state.command_result) {
+		if (ch < ' ' || ch > '~') {
+			throw std::runtime_error("invalid command result");
+		}
+	}
+	data.remove_prefix(end + 1);
 }
 
 void NvM::restore(std::string_view data)
 {
+	restore_commands(*this, data);
 	// 兼容只有队列的早期快照，其首行是十进制末序号。
 	if (data.starts_with("DM1 ")) {
 		data.remove_prefix(4);

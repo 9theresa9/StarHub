@@ -56,7 +56,7 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 	}
 	std::optional<SessionClient> communication;
 	if (settings.communication) {
-		rt.enable_transport(settings.communication->requires_network());
+		rt.enable_transport(settings.communication->requires_network(), settings.commands);
 		communication.emplace(*settings.communication);
 	}
 	std::optional<FaultLog> log;

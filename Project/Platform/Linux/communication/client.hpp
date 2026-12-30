@@ -23,6 +23,7 @@ class SessionClient {
 		MessageKind kind;
 		std::uint64_t sequence;
 		Outcome outcome;
+		std::string command{};
 	};
 	const CommunicationConfig &cfg;
 	std::unique_ptr<Transport> local;
@@ -35,6 +36,8 @@ class SessionClient {
 	std::uint64_t generation = 1, reload_failures = 0;
 	std::string_view reload_state = "idle";
 	Millis next_login = 0, backoff = 1000, next_check;
+	std::optional<Millis> poll_sent;
+	Millis next_poll = 0;
 	bool asleep = false, blocked = false;
 	std::jthread worker;
 	void run();

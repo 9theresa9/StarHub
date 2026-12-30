@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from nacl.secret import SecretBox
 from test_cloud import endpoint as https_endpoint, provision
-from session_contract import StaleReplies, check_delivery, wait_for
+from session_contract import Commands, StaleReplies, check_delivery, wait_for
 
 from dbus_next.aio import MessageBus
 from dbus_next.constants import PropertyAccess
@@ -172,6 +172,26 @@ def transport(device, endpoint):
                 assert " UPLOAD 2 0 SUPPLY " in upload and " mv=12100 " in upload, upload
                 assert "depth=0" in wait_for(peer, "acked=1")
                 assert "transport=https" in send(peer, "COMM")
+
+        device.trusted = True
+        endpoint.reply = Commands("1 GET VEHICLE", "2 SET REPORT_MS 3000")
+        with service(**options, NCU_COMMANDS="manage") as peer:
+            endpoint.reply.expect("0 NONE")
+            endpoint.reply.expect("1 OK VEHICLE")
+            endpoint.reply.expect("2 OK CONFIG report_ms=3000")
+            assert "last=2 report_ms=3000" in send(peer, "COMMANDS")
+
+        commands = Commands("2 SET REPORT_MS 4000", "3 GET CONFIG")
+        with https_endpoint(root, commands) as (port, _):
+            with service(NCU_TRANSPORT="https", NCU_CLOUD_PORT=port, NCU_CLOUD_HOST="127.0.0.1",
+                         NCU_DEVICE_ID="car01", NCU_OUTBOX=options["NCU_OUTBOX"],
+                         NCU_KEY_FILE=options["NCU_KEY_FILE"], NCU_TLS_CA=str(root / "ca.pem"),
+                         NCU_TLS_CERT=str(root / "car01.pem"), NCU_TLS_KEY=str(root / "car01.key"),
+                         NCU_COMMANDS="manage") as peer:
+                commands.expect("2 OK CONFIG report_ms=3000")
+                commands.expect("2 OK CONFIG report_ms=3000")
+                commands.expect("3 OK CONFIG report_ms=3000")
+                assert "rejected=1" in send(peer, "COMM")
 
 
 async def main():
