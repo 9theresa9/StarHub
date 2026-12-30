@@ -1,0 +1,206 @@
+"""Exercise both loopback TCP transports with an independent wire encoder."""
+import binascii
+import hashlib
+import hmac
+import os
+from pathlib import Path
+import socket
+import struct
+import sys
+import tempfile
+import unittest
+
+from host import run, send, service
+
+
+def port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return str(sock.getsockname()[1])
+
+
+def connect(number):
+    return socket.create_connection(("127.0.0.1", int(number)), timeout=4)
+
+
+def read(sock, length):
+    result = bytearray()
+    while len(result) < length:
+        part = sock.recv(length - len(result))
+        assert part, "truncated response"
+        result.extend(part)
+    return bytes(result)
+
+
+def receive(sock):
+    head = read(sock, 8)
+    size = int.from_bytes(head[4:], "big")
+    assert size <= 512
+    return head + read(sock, size)
+
+
+def some(method, size, response=False):
+    return struct.pack(">HHII4B", 0x5100, method, size + 8, 0x34560002,
+                       1, 1, 0x80 if response else 0, 0)
+
+
+def hello(sock):
+    sock.sendall(some(1, 0))
+    reply = receive(sock)
+    assert reply[:16] == some(1, 16, True)
+    return reply[16:]
+
+
+def protect(data_id, counter, data):
+    body = bytes([counter]) + data
+    crc = binascii.crc_hqx(body + struct.pack("<H", data_id), 0xffff)
+    return struct.pack("<H", crc) + body
+
+
+def tag(key, nonce, data_id, frame):
+    data = struct.pack(">H", data_id) + nonce + frame
+    return hmac.new(key, data, hashlib.sha512).digest()[:32]
+
+
+def request(key, nonce, counter, fresh, bad_crc=False):
+    block = bytearray(protect(0x5101, counter, bytes([1])))
+    if bad_crc:
+        block[0] ^= 1
+    frame = some(2, 44) + block + struct.pack(">Q", fresh)
+    return frame + tag(key, nonce, 0x5101, frame)
+
+
+def snapshot(sock, key, nonce, counter, fresh):
+    frame = receive(sock)
+    assert frame[:16] == some(2, 53, True)
+    assert frame[-32:] == tag(key, nonce, 0x5102, frame[:-32])
+    assert frame[-40:-32] == struct.pack(">Q", fresh)
+    data = frame[19:29]
+    assert frame[16:29] == protect(0x5102, counter, data)
+    return struct.unpack(">HBBHI", data)
+
+
+def doip(kind, data):
+    body = bytes.fromhex(data)
+    return struct.pack(">BBHI", 2, 0xfd, kind, len(body)) + body
+
+
+activate = doip(5, "0e00 00 00000000")
+activated = doip(6, "0e00 1000 10 00000000")
+ack = doip(0x8002, "1000 0e00 00")
+session = doip(0x8001, "0e00 1000 22f186")
+
+
+class Ethernet(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.file = Path(tmp.name) / "key"
+        self.key = os.urandom(32)
+        self.file.write_bytes(self.key)
+        self.file.chmod(0o600)
+        self.port = port()
+        self.options = dict(NCU_SOMEIP_PORT=self.port, NCU_SECOC_KEY_FILE=str(self.file))
+
+    def test_configuration(self):
+        with service() as peer:
+            self.assertIn("someip=0 doip=0 key_version=0", send(peer, "ETH"))
+            send(peer, "KEY RELOAD", "REJECTED")
+        run("", 1, **self.options)
+        for config in [dict(NCU_DOIP_PORT="1"), dict(NCU_DOIP_PORT="65536"),
+                       dict(NCU_DOIP_PORT="1234x"), dict(NCU_SOMEIP_PORT=self.port),
+                       dict(NCU_SECOC_KEY_FILE=str(self.file)), dict(**self.options, NCU_DOIP_PORT=self.port),
+                       dict(**self.options, NCU_OUTBOX=str(self.file.parent / "queue"), NCU_KEY_FILE=str(self.file))]:
+            run("", 1, NCU_BACKEND="service", **config)
+        self.file.chmod(0o644)
+        run("", 1, NCU_BACKEND="service", **self.options)
+        self.file.chmod(0o600)
+        self.file.write_bytes(bytes(32))
+        run("", 1, NCU_BACKEND="service", **self.options)
+
+    def test_authenticated_snapshot(self):
+        with service(**self.options) as peer, connect(self.port) as sock:
+            nonce = hello(sock)
+            send(peer, "IGN 1")
+            for frame in ["123#100E", "126#5000", "127#02"]:
+                send(peer, "CAN A " + frame)
+            first = request(self.key, nonce, 0, 1)
+            sock.sendall(first)
+            self.assertEqual(snapshot(sock, self.key, nonce, 0, 1)[:3], (3600, 80, 2))
+            altered = bytearray(first)
+            altered[8] ^= 1
+            sock.sendall(first + altered + request(self.key, nonce, 1, 2, True)
+                         + request(self.key, nonce, 0, 2) + request(self.key, nonce, 5, 2)
+                         + request(self.key, nonce, 2, 2))
+            snapshot(sock, self.key, nonce, 1, 2)
+            status = send(peer, "ETH")
+            self.assertIn("served=2 invalid=0 auth=1 replay=1 crc=1 repeat=1 sequence=1 gaps=1", status)
+
+    def test_counter_wrap_and_idle_disconnect(self):
+        with service(**self.options) as peer, connect(self.port) as sock:
+            nonce = hello(sock)
+            for i in range(65):
+                sock.sendall(request(self.key, nonce, (4 * i) % 256, i + 1))
+                snapshot(sock, self.key, nonce, i, i + 1)
+            self.assertIn("gaps=64", send(peer, "ETH"))
+            sock.settimeout(8)
+            self.assertEqual(sock.recv(1), b"")
+
+    def test_rotation_and_restart(self):
+        with service(**self.options) as peer:
+            with connect(self.port) as sock:
+                nonce = hello(sock)
+                send(peer, "KEY RELOAD", "REJECTED")
+                self.file.write_bytes(b"partial")
+                send(peer, "KEY RELOAD", "REJECTED")
+                sock.sendall(request(self.key, nonce, 0, 1))
+                snapshot(sock, self.key, nonce, 0, 1)
+                new = os.urandom(32)
+                self.file.write_bytes(new)
+                send(peer, "KEY RELOAD")
+                self.assertEqual(sock.recv(1), b"")
+            with connect(self.port) as sock:
+                nonce = hello(sock)
+                valid = request(new, nonce, 0, 1)
+                sock.sendall(request(self.key, nonce, 0, 1) + valid)
+                snapshot(sock, new, nonce, 0, 1)
+                self.assertIn("key_version=2 served=2 invalid=0 auth=1", send(peer, "ETH"))
+        with service(**self.options) as peer, connect(self.port) as sock:
+            challenge = hello(sock)
+            self.assertNotEqual(challenge, nonce)
+            sock.sendall(valid + request(new, challenge, 0, 1))
+            snapshot(sock, new, challenge, 0, 1)
+            self.assertIn("served=1 invalid=0 auth=1", send(peer, "ETH"))
+
+    def test_doip_isolation_and_framing(self):
+        with service(NCU_DOIP_PORT=self.port) as peer:
+            with connect(self.port) as sock:
+                sock.sendall(session + doip(5, "0e01 00 00000000"))
+                self.assertEqual(receive(sock), doip(0x8003, "1000 0e00 02"))
+                self.assertEqual(receive(sock), doip(6, "0e01 1000 00 00000000"))
+                sock.sendall(activate[:6])
+                sock.settimeout(0.15)
+                with self.assertRaises(socket.timeout):
+                    sock.recv(1)
+                sock.settimeout(4)
+                sock.sendall(activate[6:] + doip(0x8001, "0e00 1001 22f186"))
+                self.assertEqual(receive(sock), activated)
+                self.assertEqual(receive(sock), doip(0x8003, "1000 0e00 03"))
+                for pdu, reply in [("1003", "5003003201f4"), ("22f186", "62f18603"),
+                                   ("2ef18601", "7f2e11"), ("1902ff", "590221")]:
+                    sock.sendall(doip(0x8001, "0e00 1000 " + pdu))
+                    self.assertEqual(receive(sock), ack)
+                    self.assertEqual(receive(sock), doip(0x8001, "1000 0e00 " + reply))
+                self.assertIn("62F18601", send(peer, "UDS 22F186"))
+            with connect(self.port) as sock:
+                sock.sendall(session + activate + session)
+                self.assertEqual(receive(sock), doip(0x8003, "1000 0e00 02"))
+                self.assertEqual(receive(sock), activated)
+                self.assertEqual(receive(sock), ack)
+                self.assertEqual(receive(sock), doip(0x8001, "1000 0e00 62f18601"))
+                sock.sendall(bytes.fromhex("02fd8001ffffffff"))
+                self.assertEqual(sock.recv(1), b"")
+
+
+if __name__ == "__main__":
+    unittest.main(argv=[sys.argv[0]])

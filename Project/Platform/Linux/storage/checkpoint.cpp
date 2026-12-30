@@ -2,6 +2,7 @@
 #include "Platform/Linux/storage/files.hpp"
 #include "Platform/Linux/os/settings.hpp"
 #include <cerrno>
+#include <sodium.h>
 #include <cstdlib>
 #include <fcntl.h>
 #include <filesystem>
@@ -38,6 +39,11 @@ static void publish(const std::string &pending, const std::string &path, const F
 	if (rename(pending.c_str(), path.c_str()) || fsync(dir.get())) {
 		throw std::runtime_error("cannot publish checkpoint");
 	}
+}
+
+bool Storage::uses_key(const bsw::Key &candidate) const
+{
+	return key && sodium_memcmp(key->data(), candidate.data(), crypto_auth_KEYBYTES) == 0;
 }
 
 Storage::Storage(bsw::NvM &state, const Settings &settings) : memory(state)

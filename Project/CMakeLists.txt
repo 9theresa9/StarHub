@@ -5,12 +5,16 @@ target_link_libraries(ncu_config PUBLIC ncu_options)
 
 add_library(ncu_bsw STATIC
     BSW/Communication/canif.cpp
+    BSW/Communication/e2e.cpp
+    BSW/Communication/someip.cpp
     BSW/Communication/cansm.cpp
     BSW/Communication/com.cpp
     BSW/Communication/pdur.cpp
     BSW/Diagnostics/dcm.cpp
+    BSW/Diagnostics/doip.cpp
     BSW/Diagnostics/dem.cpp
     BSW/Security/csm.cpp
+    BSW/Security/secoc.cpp
     BSW/Storage/nvm.cpp
     BSW/System/bswm.cpp
     BSW/System/wdgm.cpp)
@@ -38,6 +42,7 @@ add_library(ncu_linux STATIC
     Platform/Linux/cloud/identity.cpp
     Platform/Linux/cloud/mqtt.cpp
     Platform/Linux/gnss/nmea.cpp
+    Platform/Linux/ethernet/server.cpp
     Platform/Linux/ipc/controller.cpp
     Platform/Linux/os/fd.cpp
     Platform/Linux/os/fault_log.cpp

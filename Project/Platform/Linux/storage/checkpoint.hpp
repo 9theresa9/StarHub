@@ -14,6 +14,7 @@ class Storage {
 	std::optional<bsw::Key> key;
 public:
 	Storage(bsw::NvM &state, const Settings &settings);
+	bool uses_key(const bsw::Key &candidate) const;
 	void finish_recovery();
 	void commit() const;
 };

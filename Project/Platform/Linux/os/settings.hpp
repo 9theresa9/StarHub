@@ -1,6 +1,7 @@
 #pragma once
 #include "Platform/Linux/cloud/config.hpp"
 #include <optional>
+#include <cstdint>
 #include <string>
 
 namespace cp::host {
@@ -12,7 +13,13 @@ struct ImageFiles {
 	std::string public_key;
 };
 
+struct EthernetConfig {
+	std::uint16_t someip = 0, doip = 0;
+	std::string secret;
+};
+
 struct Settings {
+	EthernetConfig ethernet;
 	Backend backend = Backend::replay;
 	bool with_bus = false;
 	bool isotp = false;

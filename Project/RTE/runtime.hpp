@@ -1,5 +1,7 @@
 #pragma once
 #include "RTE/ports.hpp"
+#include "BSW/Communication/someip.hpp"
+#include "BSW/Diagnostics/doip.hpp"
 #include "Application/gateway_service/gateway_service.hpp"
 #include "Application/vehicle_service/vehicle_service.hpp"
 #include "Application/ecall_service/ecall_service.hpp"
@@ -69,6 +71,8 @@ public:
 	void bus_event(char bus, bsw::BusEvent event);
 	bool checkpoint(Millis gap);
 	std::string bus_diagnostic(std::string_view pdu);
+	bsw::Snapshot snapshot() const;
+	bsw::Bytes diagnostic_ip(bsw::DoIP &session, bsw::View frame) const;
 	void reset_controller() { local_dcm = {}; }
 	void ignition(bool active);
 	void location(Position fix);

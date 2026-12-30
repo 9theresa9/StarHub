@@ -63,6 +63,33 @@ static std::optional<CloudConfig> cloud_config(const Settings &settings)
 	return cfg;
 }
 
+static std::uint16_t tcp_port(const char *name)
+{
+	const auto text = environment(name);
+	if (!text) {
+		return 0;
+	}
+	std::uint16_t value = 0;
+	const auto end = text->data() + text->size();
+	const auto parsed = std::from_chars(text->data(), end, value);
+	if (parsed.ec != std::errc{} || parsed.ptr != end || value < 1024) {
+		throw std::invalid_argument("invalid Ethernet bench port");
+	}
+	return value;
+}
+
+static EthernetConfig ethernet_config(Backend backend)
+{
+	const auto secret = environment("NCU_SECOC_KEY_FILE");
+	EthernetConfig config{tcp_port("NCU_SOMEIP_PORT"), tcp_port("NCU_DOIP_PORT"), secret.value_or("")};
+	if ((config.someip || config.doip || secret) && (backend != Backend::service ||
+	    (config.someip && config.someip == config.doip) ||
+	    (config.someip ? config.secret.empty() : secret.has_value()))) {
+		throw std::invalid_argument("invalid Ethernet bench configuration");
+	}
+	return config;
+}
+
 /** @brief 启动时读取一次。显式设置的空路径与缺省值分开处理，避免误入模拟验签。 */
 Settings read_settings()
 {
@@ -98,6 +125,7 @@ Settings read_settings()
 		settings.firmware = ImageFiles{image.value_or(""), signature.value_or(""), key.value_or("")};
 	}
 	settings.cloud = cloud_config(settings);
+	settings.ethernet = ethernet_config(settings.backend);
 	return settings;
 }
 }

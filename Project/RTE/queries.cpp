@@ -4,6 +4,20 @@
 #include <sstream>
 
 namespace cp {
+bsw::Snapshot Runtime::snapshot() const
+{
+	const auto &d = vehicle.data;
+	return {static_cast<std::uint16_t>(d.speed.value_or(-1)),
+		static_cast<std::uint8_t>(d.soc.value_or(-1)),
+		static_cast<std::uint8_t>(d.charge.value_or(-1)),
+		static_cast<std::uint16_t>(d.millivolts), dem.active()};
+}
+
+bsw::Bytes Runtime::diagnostic_ip(bsw::DoIP &session, bsw::View frame) const
+{
+	return session.request(frame, dem, now);
+}
+
 void Runtime::status()
 {
 	const auto &d = vehicle.data;

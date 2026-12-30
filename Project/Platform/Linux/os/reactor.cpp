@@ -1,4 +1,5 @@
 #include "Platform/Linux/os/reactor.hpp"
+#include "Platform/Linux/ethernet/server.hpp"
 #include "Platform/Linux/os/fd.hpp"
 #include "Platform/Linux/bench/commands.hpp"
 #include "Platform/Linux/can/socketcan.hpp"
@@ -50,6 +51,7 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 	watch(ep.get(), clock.get());
 	watch(ep.get(), signals.get());
 	Supervisor supervisor;
+	EthernetServer ethernet(settings.ethernet, storage);
 	std::optional<CloudClient> cloud;
 	if (settings.cloud) {
 		rt.enable_cloud();
@@ -163,7 +165,12 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 					disconnect();
 				} else {
 					reply = true;
-					if (n == 4 && std::string_view(buffer, 4) == "CERT") {
+					if (n == 3 && std::string_view(buffer, 3) == "ETH") {
+						rt.output.push_back(ethernet.status());
+						accepted = true;
+					} else if (n == 10 && std::string_view(buffer, 10) == "KEY RELOAD") {
+						accepted = ethernet.reload();
+					} else if (n == 4 && std::string_view(buffer, 4) == "CERT") {
 						rt.output.push_back(cloud ? cloud->certificate_status() : "CERT state=DISABLED");
 						accepted = true;
 					} else if (n == 11 && std::string_view(buffer, 11) == "CERT RELOAD") {
@@ -183,6 +190,7 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 			const bool periodic = fd == clock.get();
 			bool healthy = false;
 			if (periodic) {
+				ethernet.cycle(rt);
 				const auto completed = std::chrono::steady_clock::now();
 				const auto gap = std::chrono::duration_cast<std::chrono::milliseconds>(completed - last_cycle);
 				healthy = rt.checkpoint(static_cast<Millis>(gap.count()));
