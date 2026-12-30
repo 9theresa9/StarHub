@@ -55,6 +55,9 @@ bool Runtime::query(std::string_view name)
 	if (name == "STATUS") {
 		status();
 		return true;
+	} else if (name == "RECORDER") {
+		output.push_back(record_status ? record_status() : "RECORDER disabled");
+		return true;
 	} else if (name == "POWER") {
 		row << "POWER mode=" << int(power.mode) << " acc=" << power.accessory
 		    << " protected=" << power.protected_supply << " source=" << power.source

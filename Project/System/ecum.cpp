@@ -1,4 +1,6 @@
 #include "System/ecum.hpp"
+#include "Platform/Linux/recorder/recorder.hpp"
+#include <iostream>
 #include "Platform/Linux/storage/files.hpp"
 #include "BSW/Storage/nvm.hpp"
 #include "Platform/Linux/bench/replay.hpp"
@@ -26,7 +28,13 @@ int run()
 	}
 	storage.finish_recovery();
 	if (settings.backend == host::Backend::replay) {
-		return host::replay(runtime, storage);
+		auto recorder = host::Recorder::attach(runtime, settings);
+		const int result = host::replay(runtime, storage);
+		if (recorder) {
+			recorder->finish();
+			std::cout << recorder->status() << std::endl;
+		}
+		return result;
 	}
 	return host::serve(runtime, storage, settings);
 }

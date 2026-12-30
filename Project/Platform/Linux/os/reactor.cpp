@@ -1,4 +1,5 @@
 #include "Platform/Linux/os/reactor.hpp"
+#include "Platform/Linux/recorder/recorder.hpp"
 #include "Platform/Linux/ethernet/server.hpp"
 #include "Platform/Linux/os/fd.hpp"
 #include "Platform/Linux/bench/commands.hpp"
@@ -41,6 +42,7 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 	watch(ep.get(), clock.get());
 	watch(ep.get(), signals.get());
 	Supervisor supervisor;
+	auto recorder = Recorder::attach(rt, settings);
 	EthernetServer ethernet(settings.ethernet, storage, ep.get());
 	std::optional<CloudClient> cloud;
 	if (settings.cloud) {
@@ -78,7 +80,11 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 		watch(ep.get(), listener->get());
 		if (!settings.with_bus) {
 			rt.set_transmitter([&](const bsw::Frame &frame) {
-				return peer && send_packet(peer->get(), render(frame));
+				const bool sent = peer && send_packet(peer->get(), render(frame));
+				if (sent && recorder) {
+					recorder->bench(frame, rt.time_ms(), true);
+				}
+				return sent;
 			});
 		}
 		std::cout << "SERVICE READY" << std::endl;
@@ -122,6 +128,10 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 				} else {
 					storage.commit();
 					supervisor.stopping();
+					if (recorder) {
+						recorder->finish();
+						std::cout << recorder->status() << std::endl;
+					}
 					rt.status();
 					std::cout << rt.output.back() << std::endl;
 					return 0;

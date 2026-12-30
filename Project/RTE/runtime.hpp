@@ -64,6 +64,8 @@ public:
 	std::vector<std::string> output;
 	std::uint64_t tp_errors = 0, log_drops = 0;
 	std::function<void(Millis, Fault, bool)> fault_sink;
+	std::function<void(const bsw::Frame &, Millis, bool)> record_bench;
+	std::function<std::string()> record_status;
 	Runtime(bsw::NvM &state, std::function<bool()> verifier);
 	Runtime(const Runtime &) = delete;
 	Runtime &operator=(const Runtime &) = delete;

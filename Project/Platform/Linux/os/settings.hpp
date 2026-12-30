@@ -20,7 +20,14 @@ struct EthernetConfig {
 	std::string interface{};
 };
 
+struct RecorderConfig {
+	std::string folder;
+	std::size_t limit;
+	unsigned files;
+};
+
 struct Settings {
+	std::optional<RecorderConfig> recorder;
 	EthernetConfig ethernet;
 	std::optional<unsigned> cpu, rr_priority;
 	Backend backend = Backend::replay;

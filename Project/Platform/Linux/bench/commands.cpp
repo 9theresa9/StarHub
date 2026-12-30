@@ -50,6 +50,9 @@ static bool frame(Runtime &rt, std::string_view channel, std::string_view raw)
 		}
 		raw.remove_prefix(2);
 	}
+	if (rt.record_bench) {
+		rt.record_bench(f, rt.time_ms(), false);
+	}
 	rt.can(f);
 	return true;
 }

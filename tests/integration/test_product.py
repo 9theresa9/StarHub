@@ -1,3 +1,4 @@
+import csv
 """Synthetic vehicle profile and power transitions via the public runtime."""
 from pathlib import Path
 import sys
@@ -11,6 +12,35 @@ profile = fixtures / "passenger.signals"
 
 
 class Product(unittest.TestCase):
+    def test_recording_precedes_filter_and_survives_sleep(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = run("CAN A 124#FF00\nCAN A 125#ABCD\nTICK 31000\nCAN A 123#0102\n"
+                      "CAN B 321#\n", NCU_RECORD_DIR=folder)
+            self.assertIn("captured=5 written=5 queue_lost=0 kernel_lost=0 errors=0", out)
+            with (Path(folder) / "ncu-can-0.csv").open() as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual([r["direction"] for r in rows], ["RX", "RX", "TX", "RX", "RX"])
+            self.assertEqual(rows[0]["data"], "FF00")
+            self.assertEqual(rows[2]["channel"], "B")
+            self.assertEqual(rows[-1]["time"], "31000")
+            self.assertEqual(rows[-1]["length"], "0")
+
+    def test_recording_retention_and_paths(self):
+        with tempfile.TemporaryDirectory() as folder:
+            options = dict(NCU_RECORD_DIR=folder, NCU_RECORD_FILES="3", NCU_RECORD_KIB="4")
+            out = run("CAN A 124#0102030405060708\n" * 500 + "CAN B 222#BB\n", **options)
+            self.assertIn("captured=501 written=501", out)
+            parts = list(Path(folder).glob("ncu-can-*.csv"))
+            self.assertEqual(len(parts), 3)
+            self.assertTrue(all(p.stat().st_size <= 4096 for p in parts))
+            run("CAN A 231#01\n", **options)
+            self.assertTrue((Path(folder) / "ncu-can-1.csv").read_text().endswith(",BB\n"))
+            target = Path(folder) / "ncu-can-0.csv"
+            target.unlink()
+            target.symlink_to(profile)
+            run("", 1, **options)
+            run("", 1, NCU_RECORD_FILES="2")
+
     def test_matrix(self):
         out = run("SIGNAL Motion.Speed\nCAN A 321#100EFFF6\nSIGNAL Motion.Temperature\n"
                   "SIGNAL Motion.Speed\nCAN A 322#500102\nSTATUS\nTICK 500\nSIGNAL Motion.Speed\n"

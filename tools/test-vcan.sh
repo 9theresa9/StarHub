@@ -9,6 +9,7 @@ exec sudo -n unshare --net --mount --propagation private -- /bin/sh -ec '
     mount -t sysfs -o nosuid,nodev,noexec sysfs /sys
     ip link add vcan0 type vcan
     ip link add vcan1 type vcan
+    ip link set vcan0 mtu 72
     ip link set vcan0 up
     ip link set vcan1 up
     exec setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs \

@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <mutex>
@@ -43,6 +44,14 @@ public:
 	{
 		std::unique_lock lock(mutex);
 		ready.wait(lock, [&] { return closed || used != 0; });
+		return take();
+	}
+
+	std::optional<T> pop_until(std::chrono::steady_clock::time_point deadline, bool &drained)
+	{
+		std::unique_lock lock(mutex);
+		ready.wait_until(lock, deadline, [&] { return closed || used != 0; });
+		drained = closed && !used;
 		return take();
 	}
 

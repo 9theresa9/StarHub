@@ -97,3 +97,38 @@ with socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) as source, \
     assert "blocked=2 collected=1" in send(peer, "STATUS")
     assert "tp_errors=0" in send(peer, "HEALTH")
     print("ISO-TP multi-frame request/reply, channel isolation and A/B Bus-Off passed")
+
+# 独立旁路记录仪不依赖转发使能或路由白名单。
+import csv
+import tempfile
+
+with tempfile.TemporaryDirectory() as directory:
+    with service(NCU_RECORD_DIR=directory) as peer, \
+         socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) as a, \
+         socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) as b:
+        a.bind(("vcan0",))
+        b.bind(("vcan1",))
+        a.setsockopt(socket.SOL_CAN_RAW, socket.CAN_RAW_FD_FRAMES, 1)
+        for index in range(256):
+            can_send(a, 0x456, index.to_bytes(2, "little"))
+        can_send(b, 0x80000000 | 0x18ff1234, b"extended")
+        b.send(struct.pack("=IB3x8s", 0x40000700, 8, b""))
+        can_send(b, 0x20000040, bytes(8))
+        a.send(struct.pack("=IBB2x64s", 0x444, 64, 1, bytes(range(64))))
+        for _ in range(200):
+            counters = send(peer, "RECORDER")
+            if "written=260 " in counters:
+                break
+            time.sleep(0.01)
+        assert "captured=260 written=260 queue_lost=0 kernel_lost=0 errors=0" in counters, counters
+    with (Path(directory) / "ncu-can-0.csv").open() as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 260 and all(int(r["time"]) > 0 for r in rows)
+    assert [int.from_bytes(bytes.fromhex(r["data"]), "little") for r in rows
+            if r["id"] == "00000456"] == list(range(256))
+    assert any(r["channel"] == "vcan1" and r["extended"] == "1" and r["id"] == "18FF1234" for r in rows)
+    assert any(r["kind"] == "RTR" and r["dlc"] == "8" and not r["data"] for r in rows)
+    assert any(r["kind"] == "ERR" and r["id"] == "00000040" for r in rows)
+    assert any(r["kind"] == "FD" and r["dlc"] == "15" and bytes.fromhex(r["data"]) == bytes(range(64))
+               for r in rows)
+    print("Recorder checked all 260 frames on vcan0/vcan1 including FD, EFF, RTR and ERR")

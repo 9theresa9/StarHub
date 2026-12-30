@@ -121,6 +121,14 @@ Settings read_settings()
 	if (auto name = environment("NCU_SOCKET")) {
 		settings.socket_name = *name;
 	}
+	const auto directory = environment("NCU_RECORD_DIR");
+	const auto kib = number_option("NCU_RECORD_KIB", 4, 1048576);
+	const auto copies = number_option("NCU_RECORD_FILES", 2, 64);
+	if (directory && !directory->empty()) {
+		settings.recorder = RecorderConfig{*directory, kib.value_or(65536) * 1024U, copies.value_or(8)};
+	} else if (directory || kib || copies) {
+		throw std::invalid_argument("recording requires a private directory");
+	}
 	settings.signals = environment("NCU_SIGNALS");
 	settings.log_dir = environment("NCU_LOG_DIR");
 	if (settings.log_dir && settings.backend == Backend::replay) {

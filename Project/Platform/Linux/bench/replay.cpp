@@ -12,6 +12,9 @@ namespace cp::host {
 int replay(Runtime &rt, Storage &storage)
 {
 	rt.set_transmitter([&](const bsw::Frame &frame) {
+		if (rt.record_bench) {
+			rt.record_bench(frame, rt.time_ms(), true);
+		}
 		rt.output.push_back(render(frame));
 		return true;
 	});

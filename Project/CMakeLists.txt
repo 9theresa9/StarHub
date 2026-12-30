@@ -52,6 +52,8 @@ add_library(ncu_linux STATIC
     Platform/Linux/os/reactor.cpp
     Platform/Linux/os/settings.cpp
     Platform/Linux/os/supervision.cpp
+    Platform/Linux/recorder/capture.cpp
+    Platform/Linux/recorder/storage.cpp
     Platform/Linux/storage/checkpoint.cpp
     Platform/Linux/storage/files.cpp
     Platform/Linux/storage/image.cpp)
