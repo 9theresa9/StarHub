@@ -5,6 +5,7 @@ import time
 import tempfile
 from pathlib import Path
 from nacl.secret import SecretBox
+from test_cloud import endpoint as https_endpoint, provision
 from session_contract import StaleReplies, check_delivery, wait_for
 
 from dbus_next.aio import MessageBus
@@ -154,6 +155,23 @@ def transport(device, endpoint):
             assert "state=DISABLED" in send(peer, "BLE")
             assert b"POSITION" not in (root / "queue").read_bytes()
             wait_for(peer, "confirmed=3", "COMM", timeout=17)
+            device.trusted = False
+            send(peer, "BAT 12100")
+            wait_for(peer, "failures=3", "COMM")
+            assert "depth=1" in send(peer, "STATUS")
+
+        # 换传输并重启，登录后继续处理未确认的第二条记录。
+        provision(root)
+        with https_endpoint(root) as (port, inbox):
+            with service(NCU_TRANSPORT="https", NCU_CLOUD_PORT=port, NCU_CLOUD_HOST="127.0.0.1",
+                         NCU_DEVICE_ID="car01", NCU_OUTBOX=options["NCU_OUTBOX"],
+                         NCU_KEY_FILE=options["NCU_KEY_FILE"], NCU_TLS_CA=str(root / "ca.pem"),
+                         NCU_TLS_CERT=str(root / "car01.pem"), NCU_TLS_KEY=str(root / "car01.key")) as peer:
+                assert inbox.get(timeout=5).endswith(" LOGIN")
+                upload = inbox.get(timeout=5)
+                assert " UPLOAD 2 0 SUPPLY " in upload and " mv=12100 " in upload, upload
+                assert "depth=0" in wait_for(peer, "acked=1")
+                assert "transport=https" in send(peer, "COMM")
 
 
 async def main():

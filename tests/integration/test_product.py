@@ -32,14 +32,24 @@ class Product(unittest.TestCase):
             self.assertIn("battery=-1", send(peer, "BLE"))
 
     def test_transport_configuration(self):
-        base = dict(NCU_BACKEND="service", NCU_TRANSPORT="ble", NCU_BLE_DEVICE="AA:BB:CC:DD:EE:FF",
-                    NCU_DEVICE_ID="car01", NCU_BLE_ENDPOINT="service000a/char000b",
-                    NCU_BLE_KEY="/nonexistent-ble", NCU_KEY_FILE="/nonexistent-storage",
-                    NCU_OUTBOX="/nonexistent-queue")
-        for override in (dict(NCU_BLE_ENDPOINT="../service000a/char000b"), dict(NCU_TRANSPORT="other"),
-                         dict(NCU_CLOUD_HOST="localhost"), dict(NCU_BLE_KEY=base["NCU_KEY_FILE"]),
-                         dict(NCU_BLE="virtual"), dict(NCU_LOCATION="2")):
-            run("", 1, **{**base, **override})
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for value, name in enumerate(("storage", "gatt")):
+                (root / name).write_bytes(bytes([value]) * 32)
+                (root / name).chmod(0o600)
+            base = dict(NCU_BACKEND="service", NCU_TRANSPORT="ble", NCU_BLE_DEVICE="AA:BB:CC:DD:EE:FF",
+                        NCU_DEVICE_ID="car01", NCU_BLE_ENDPOINT="service000a/char000b",
+                        NCU_BLE_KEY=str(root / "gatt"), NCU_KEY_FILE=str(root / "storage"),
+                        NCU_OUTBOX=str(root / "queue"), DBUS_SYSTEM_BUS_ADDRESS="unix:path=/nonexistent-ncu")
+            for override in (dict(NCU_BLE_ENDPOINT="../service000a/char000b"), dict(NCU_TRANSPORT="other"),
+                             dict(NCU_CLOUD_HOST="localhost"), dict(NCU_BLE_KEY=base["NCU_KEY_FILE"]),
+                             dict(NCU_BLE="virtual"), dict(NCU_LOCATION="2"), dict(NCU_CLOUD="mqtts"),
+                             dict(NCU_LOCATION="1", NCU_CLOUD_LOCATION="1")):
+                run("", 1, **{**base, **override})
+            with service(**base) as peer:
+                self.assertIn("transport=ble", send(peer, "COMM"))
+            (root / "gatt").chmod(0o644)
+            run("", 1, **base)
         with service() as peer:
             self.assertEqual(send(peer, "COMM"), "COMM transport=disabled")
 

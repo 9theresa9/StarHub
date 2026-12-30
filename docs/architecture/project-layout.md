@@ -13,6 +13,7 @@ gateway-demo/
 │   ├── Application/                 应用软件 ASW
 │   │   ├── gateway_service/         帧处理结果、统计与转发故障
 │   │   ├── vehicle_service/         车辆状态、行程、运动、定位与围栏
+│   │   ├── peripheral_service/      外设观测、电量与有效期
 │   │   ├── network_service/         蜂窝状态、弱网与重拨
 │   │   ├── platform_service/        登录、心跳、确认与重试
 │   │   ├── ecall_service/           SOS 锁存和事件
@@ -27,7 +28,7 @@ gateway-demo/
 │   ├── Config/
 │   │   ├── vehicle_profile/         通用车型矩阵与路由组
 │   │   └── diagnostics/             故障源与 DTC 映射
-│   ├── Platform/Linux/              os、can、ipc、storage、gnss、bench、cloud、ethernet、modem、recorder
+│   ├── Platform/Linux/              os、can、ipc、storage、gnss、bench、communication、cloud、ble、ethernet、modem、recorder
 │   └── System/                      EcuM 启动与资源装配
 ├── config/linuxptp/                 gPTP 台架配置
 ├── tests/                           architecture、unit、integration、fixtures
@@ -55,6 +56,7 @@ gateway-demo/
 | 新增信号或更换矩阵 | Config/vehicle_profile 和 BSW/Communication | 配置使用通信类型。业务组件接收解码后的物理量 |
 | 调整运行顺序或时限 | [RTE 调度](../../Project/RTE/runtime.cpp)及对应服务 | 一个调度线程写入运行状态。Linux 事件循环提供单调时钟 |
 | 新增故障 | [事件配置](../../Project/Config/diagnostics/events.cpp)、BSW/Diagnostics/events.hpp 和 RTE/ports.hpp | 每个事件使用唯一位和三字节 DTC，变更已有标识前评估存量快照兼容性 |
+| 新增传输方式 | [通信层接口](../../Project/Platform/Linux/communication/transport.hpp)与 Linux 适配器 | 复用 [SessionClient](../../Project/Platform/Linux/communication/client.cpp) 和业务会话，适配器不得修改队列或登录状态 |
 | 新增诊断查询 | [Dcm](../../Project/BSW/Diagnostics/dcm.cpp)和 [RTE 查询](../../Project/RTE/queries.cpp) | 故障状态由 [Dem](../../Project/BSW/Diagnostics/dem.cpp) 管理 |
 | 替换 Linux 设备或持久化实现 | Platform/Linux 对应子目录 | Linux 头文件和系统调用集中在平台层。BSW 定义记录与保护逻辑 |
 | 更换启动后端 | [System/ecum.cpp](../../Project/System/ecum.cpp) | 启动选择和资源生命周期由 System 管理，运行模式仲裁由 BSW/System 管理 |

@@ -1,6 +1,6 @@
 # Gateway Demo · Linux NCU
 
-Linux C++20 T-Box 与单向 CAN 网关。支持[车载以太网台架](docs/interfaces/ethernet.md)上的 VLAN、SOME/IP-SD、认证快照和 DoIP 只读诊断，附 linuxptp 同步观测配置。应用服务、手写 RTE 和基础软件按 AUTOSAR Classic 职责分层。默认使用合成车型和离线回放。可选 [HTTPS 或 MQTT 双向 TLS 通信](docs/interfaces/cloud.md)，支持[证书到期监测与在线换证](docs/interfaces/cloud.md#在线换证)。
+Linux C++20 T-Box 与单向 CAN 网关。支持[车载以太网台架](docs/interfaces/ethernet.md)上的 VLAN、SOME/IP-SD、认证快照和 DoIP 只读诊断，附 linuxptp 同步观测配置。应用服务、手写 RTE 和基础软件按 AUTOSAR Classic 职责分层。默认使用合成车型和离线回放。[统一通信接口](docs/interfaces/communication.md)支持 HTTPS、MQTTS 和 BLE GATT，支持[证书到期监测与在线换证](docs/interfaces/cloud.md#在线换证)。
 
 ## GitHub 编译与下载
 
@@ -31,12 +31,16 @@ NCU_BACKEND=service NCU_RECORD_DIR="$HOME/ncu-can" NCU_RECORD_FILES=0 ./dist/tbo
 
 设置 `NCU_EVENTS=1` 启用[事件片段、压缩及导出](docs/interfaces/recorder.md#事件片段)。支持手动标记、碰撞和 SOS，离线工具支持 ASC、BLF、MDF4 和 SFTP 下载。
 
+## 统一通信
+
+启动时通过 `NCU_TRANSPORT=https`、`mqtts` 或 `ble` 选择通道。登录、心跳、上报、业务回执和补传共用一套逻辑。用 `COMM` 查看通信统计，`STATUS` 查看会话与队列。详见[统一接口与通道切换](docs/interfaces/communication.md)、[TLS 配置](docs/interfaces/cloud.md)及[BLE 对端约定](docs/interfaces/ble.md)。
+
 ## BLE 传感器
 
 [BLE 接口](docs/interfaces/ble.md)支持通过 BlueZ 读取已配对设备的电量。以下回放无需蓝牙硬件。
 
 ```sh
-printf 'BLE SAMPLE 12\nBLE\nTICK 15000\nBLE\n' | NCU_BLE=virtual ./dist/tbox
+printf 'PERIPHERAL SAMPLE 12\nPERIPHERAL\nTICK 15000\nPERIPHERAL\n' | NCU_BLE=virtual ./dist/tbox
 ```
 
 ## 运行本机服务
@@ -47,6 +51,6 @@ printf 'BLE SAMPLE 12\nBLE\nTICK 15000\nBLE\n' | NCU_BLE=virtual ./dist/tbox
 python3 tools/bench.py < tests/fixtures/tbox.in
 ```
 
-该示例只用于离线台架。启用云端后由网络端点提供登录和业务回执，本机控制端无法注入确认。
+该示例只用于离线台架。启用实际传输后由选定对端提供登录和业务回执，本机控制端无法注入确认。
 
 [评审入口](docs/README.md) · [C++ 工程分层](docs/architecture/project-layout.md) · [总体架构](docs/architecture/ncu-framework.md) · [厂商与 CP 对照](docs/architecture/industry-alignment.md) · [诊断](docs/interfaces/diagnostics.md) · [运行配置](docs/interfaces/host.md) · [监控与恢复](docs/interfaces/supervision.md) · [验证范围](docs/verification/review.md)

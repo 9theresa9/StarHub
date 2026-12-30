@@ -13,12 +13,12 @@ flowchart TB
     V["Vehicle · 车辆与行程"]
     E["Emergency · SOS"]
     U["Upgrade · 升级事务"]
-    BLE["BleService · 外设电量"]
+    SENSOR["PeripheralService · 外设电量"]
     NET["Network · 蜂窝承载"]
     T["Telematics · 会话与补传"]
   end
   R["RTE · 类型化端口与 runnable 调度"]
-  R --> G & V & E & U & T & NET & BLE
+  R --> G & V & E & U & T & NET & SENSOR
   G & V & E & T -->|事件与故障| R
   subgraph BSW["基础软件"]
     C["CanIf"] --> P["PduR"] --> M["Com"]
@@ -43,7 +43,9 @@ flowchart TB
     R -->|事件标记| REC
     BT["BlueZ · 授权外设"] --> R
     NM["ModemManager / NetworkManager"] <--> R
-    H["网络工作线程 · HTTPS / MQTTS"]
+    H["SessionClient · 统一会话消息"] <--> X["Transport.exchange"]
+    X <--> TLS["HTTPS / MQTTS"]
+    X <--> GATT["BlueZ GATT"]
   end
   O --> S --> R
   I --> C
@@ -97,8 +99,8 @@ flowchart TB
 
 车速单位为 0.01 km/h，时间积分只累计至最后有效时间。定位失效后清空围栏基线。离线队列最多保留 64 条记录，满时拒绝新记录并报告故障。每次只允许一条在途，等待 3 秒重试，重试三次后回到登录。心跳周期 15 秒。只在收到匹配的队头 ACK 后出队。断线保留记录，平台需按设备与序号去重。启用文件持久化后重启恢复队列、末序号和[故障历史](../interfaces/diagnostics.md)，当前故障由监测器重新判定。
 
-接口对慢客户端采用非阻塞发送。控制端掉线会撤销登录状态。配置持久化后，文件同步仍在同一线程执行，签名校验也会读取整个测试包。二者可能带来调度抖动。量产前应为存储及验签设置独立执行预算、完成通知和背压策略，测量峰值负载及最坏时延。
+接口对慢客户端采用非阻塞发送。控制端掉线只撤销模拟会话。配置持久化后，文件同步仍在同一线程执行，签名校验也会读取整个测试包。二者可能带来调度抖动。量产前应为存储及验签设置独立执行预算、完成通知和背压策略，测量峰值负载及最坏时延。
 
 ## 可替换项
 
-车型信号保存在 [Project/Config/vehicle_profile/generic.cpp](../../Project/Config/vehicle_profile/generic.cpp)。平台会话只依赖链路、登录确认和 ACK，不绑定上市市场或监管协议。离线模式由台架控制端提供这些事件。启用[双向 TLS 通信](../interfaces/cloud.md)后，网络工作线程发送已持久化的上报副本，事件循环处理回执并推进队列。本机控制端失去登录和 ACK 注入权限。生产部署仍需对接车厂协议并验证鉴权和数据隐私。新增车控动作前必须具备车厂授权、车辆状态约束、诊断与反馈契约。当前统一拒绝远控。
+车型信号保存在 [Project/Config/vehicle_profile/generic.cpp](../../Project/Config/vehicle_profile/generic.cpp)。平台会话只依赖链路、登录确认和 ACK，不绑定上市市场或监管协议。离线模式由台架控制端提供这些事件。启用[统一通信接口](../interfaces/communication.md)后，通信线程发送已持久化的上报副本，事件循环处理回执并推进队列。本机控制端失去登录和 ACK 注入权限。生产部署仍需对接车厂协议并验证鉴权和数据隐私。新增车控动作前必须具备车厂授权、车辆状态约束、诊断与反馈契约。当前统一拒绝远控。

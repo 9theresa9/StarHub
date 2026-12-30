@@ -13,7 +13,7 @@
 
 常驻服务也可直接用 `NCU_BACKEND=service ./dist/tbox` 运行。启动后在另一个终端执行 `python3 tools/bench.py < tests/fixtures/tbox.in`，或运行 `python3 tools/bench.py` 逐行输入。默认使用 Linux 抽象套接字 ncu-tbox，环境变量 `NCU_SOCKET` 可替换名称，两端保持一致。
 
-协议为 AF_UNIX SOCK_SEQPACKET，每个包一条文本命令，最长 127 字节，不带换行。单次只接受一个同 UID 客户端。每个请求以 OK 或 REJECTED 消息结束，期间可以收到 TX、LOGIN、HEARTBEAT、UPLOAD 等异步消息。示例客户端仅在提交请求时读取，观察心跳时应持续读取套接字。仅离线台架模式可以注入登录和 ACK，控制端断开时撤销模拟会话。启用[网络通信](cloud.md)后由云端提供回执，控制端断开不影响网络会话。SIGINT 或 SIGTERM 触发退出并打印统计。
+协议为 AF_UNIX SOCK_SEQPACKET，每个包一条文本命令，最长 127 字节，不带换行。单次只接受一个同 UID 客户端。每个请求以 OK 或 REJECTED 消息结束，期间可以收到 TX、LOGIN、HEARTBEAT、UPLOAD 等异步消息。示例客户端仅在提交请求时读取，观察心跳时应持续读取套接字。仅离线台架模式可以注入登录和 ACK，控制端断开时撤销模拟会话。启用[统一通信](communication.md)后由选定对端提供回执，控制端断开不影响业务会话。SIGINT 或 SIGTERM 触发退出并打印统计。
 
 回放每轮最多读取 8192 字节，按行解析、逐条提交，下一次阻塞读取前刷新输出。单行最大 127 字节，忽略空行和 # 开头的注释。进程返回 0 表示正常结束，2 表示某行被拒绝，1 表示启动或运行错误。
 
@@ -39,11 +39,11 @@
 | `IMU 0 0 1000` | 三轴 mg，每轴 ±32000。合成幅值超出 0.8 至 1.2 g 区间产生运动变化，达到 4 g 产生冲击边沿。阈值只供回放 |
 | `TRIP` | 输出行程号、时长 ms、车速积分米数、运动和围栏状态。未知围栏为 -1 |
 | `CERT`、`CERT RELOAD` | 查询云端设备证书有效期与换证结果，或触发[凭据重载](cloud.md#在线换证) |
-| `CLOUD` | 常驻服务查询传输协议及云回执计数 |
+| `COMM` | 查询当前通信方式、回执及失败计数，兼容旧命令 `CLOUD` |
 | `LINK UP`、`LINK DOWN` | 模拟通信链路，逻辑休眠期间拒绝连接 |
 | `LOGIN_OK`、`ACK 1` | 登录成功，或确认指定的在途序号。旧 ACK、越序和重复 ACK 拒绝 |
 | MARK | [锁定事件窗口](recorder.md#事件片段)，需启用事件录制 |
-| BLE | [外设电量与连接状态](ble.md)，仅虚拟设备接受模拟输入 |
+| `PERIPHERAL`（旧名 `BLE`） | [外设电量与连接状态](ble.md)，仅虚拟设备接受模拟输入 |
 | `RECORDER` | [整车原始记录仪](recorder.md)状态、接收、写入、丢失和错误计数 |
 | `SIGNAL 消息.信号` | [导入信号](vehicle-profile.md#导入车型-dbc)的当前值或替代值及质量 |
 | `POWER`、`CELL` | [电源及模组](power-cellular.md)状态。支持 ACC、WAKE、WAKE_TIMER 和虚拟网络控制 |

@@ -19,8 +19,6 @@ import unittest
 from host import run, send, service
 from session_contract import StaleReplies, check_delivery, reply, wait_for
 
-sys.argv.pop(1)
-
 
 @contextlib.contextmanager
 def endpoint(folder, responder=reply, serials=None):
@@ -60,30 +58,33 @@ def endpoint(folder, responder=reply, serials=None):
             thread.join(timeout=2)
 
 
+def provision(folder):
+    def openssl(*args):
+        subprocess.run(["openssl", *args], cwd=folder, check=True, capture_output=True, timeout=10, umask=0o077)
+
+    keygen = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"]
+    openssl("req", "-x509", *keygen, "-days", "365", "-subj", "/CN=Test CA",
+            "-keyout", "ca.key", "-out", "ca.pem", "-addext", "basicConstraints=critical,CA:TRUE")
+    for name in ["server", "car01", "car02", "renewed"]:
+        cn = "car01" if name == "renewed" else name
+        days = "90" if name == "renewed" else "2"
+        openssl("req", "-new", *keygen, "-subj", "/CN=" + cn,
+                "-keyout", name + ".key", "-out", name + ".csr")
+        extensions = ("subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n"
+                      if name == "server" else "extendedKeyUsage=clientAuth\n")
+        (folder / "ext").write_text(extensions)
+        openssl("x509", "-req", "-days", days, "-in", name + ".csr", "-CA", "ca.pem",
+                "-CAkey", "ca.key", "-CAcreateserial", "-extfile", "ext", "-out", name + ".pem")
+        (folder / (name + ".key")).chmod(0o600)
+
+
 class Cloud(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         directory = tempfile.TemporaryDirectory()
         cls.addClassCleanup(directory.cleanup)
         cls.folder = Path(directory.name)
-
-        def openssl(*args):
-            subprocess.run(["openssl", *args], cwd=cls.folder, check=True, capture_output=True, timeout=10)
-
-        keygen = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"]
-        openssl("req", "-x509", *keygen, "-days", "365", "-subj", "/CN=Test CA",
-                "-keyout", "ca.key", "-out", "ca.pem", "-addext", "basicConstraints=critical,CA:TRUE")
-        for name in ["server", "car01", "car02", "renewed"]:
-            cn = "car01" if name == "renewed" else name
-            days = "90" if name == "renewed" else "2"
-            openssl("req", "-new", *keygen, "-subj", "/CN=" + cn,
-                    "-keyout", name + ".key", "-out", name + ".csr")
-            extensions = ("subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n"
-                          if name == "server" else "extendedKeyUsage=clientAuth\n")
-            (cls.folder / "ext").write_text(extensions)
-            openssl("x509", "-req", "-days", days, "-in", name + ".csr", "-CA", "ca.pem",
-                    "-CAkey", "ca.key", "-CAcreateserial", "-extfile", "ext", "-out", name + ".pem")
-            (cls.folder / (name + ".key")).chmod(0o600)
+        provision(cls.folder)
 
     def setUp(self):
         folder = self.folder
@@ -353,4 +354,5 @@ class Cloud(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    sys.argv.pop(1)
     unittest.main(verbosity=2)
