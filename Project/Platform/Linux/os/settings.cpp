@@ -25,8 +25,17 @@ Settings read_settings()
 	}
 	settings.with_bus = settings.backend == Backend::vcan ||
 		(settings.backend == Backend::service && environment("NCU_VCAN") == "1");
+	const auto tp = environment("NCU_ISOTP").value_or("0");
+	if ((tp != "0" && tp != "1") || (tp == "1" && !settings.with_bus)) {
+		throw std::invalid_argument("NCU_ISOTP=1 requires vcan");
+	}
+	settings.isotp = tp == "1";
 	if (auto name = environment("NCU_SOCKET")) {
 		settings.socket_name = *name;
+	}
+	settings.log_dir = environment("NCU_LOG_DIR");
+	if (settings.log_dir && settings.backend == Backend::replay) {
+		throw std::invalid_argument("NCU_LOG_DIR requires service or vcan");
 	}
 	settings.outbox = environment("NCU_OUTBOX");
 	settings.key_file = environment("NCU_KEY_FILE");

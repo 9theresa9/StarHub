@@ -4,7 +4,7 @@
 
 ## 编译和验证
 
-需要 Linux、C++20 编译器、CMake 3.20 以上、GNU Make 或 Ninja、libsodium。测试需要 Python 3 和支持 Ed25519 的 OpenSSL 命令行。下面使用默认 CMake 生成器。
+需要 Linux、C++20 编译器、CMake 3.20 以上、GNU Make 或 Ninja、libsodium、libsystemd。测试需要 Python 3 和支持 Ed25519 的 OpenSSL 命令行。下面使用默认 CMake 生成器。
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
@@ -15,6 +15,8 @@ ctest --test-dir build --output-on-failure
 ```
 
 也可以用 `make -j3 test` 完成配置、编译和测试。运行 `make -j3 sanitize` 在独立目录执行 ASan 和 UBSan 检查。两个可执行入口使用同一程序。
+
+虚拟 CAN 与多帧诊断测试可执行 `make -j3 test-vcan-isolated`，需要 sudo 和内核模块。参见[运行监控及恢复说明](docs/interfaces/supervision.md)。仓库的 [GitHub Actions](.github/workflows/linux.yml) 对 main 推送及拉取请求分别执行常规构建、内存检查和虚拟总线测试。
 
 ## 本地服务
 

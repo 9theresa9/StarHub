@@ -14,7 +14,8 @@ enum class Event { vehicle, battery, alarm, position, enter, leave, impact, moti
 		   periodic, power, sos, charging, supply };
 enum class Fault : unsigned {
 	invalid = 1, speed_timeout = 2, gps_timeout = 4, tx = 8, full = 16,
-	ack = 32, battery_timeout = 64, supply = 128, charge_timeout = 256
+	ack = 32, battery_timeout = 64, supply = 128, charge_timeout = 256,
+	bus_a = 512, bus_b = 1024, deadline = 2048
 };
 
 struct Sample {

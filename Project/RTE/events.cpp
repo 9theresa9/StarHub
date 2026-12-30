@@ -22,9 +22,41 @@ void Runtime::publish(Event event)
 	}
 }
 
+bsw::RoutingPolicy Runtime::routing() const
+{
+	auto policy = power.routing();
+	if (!bus_a.online() || !bus_b.online()) {
+		policy.enabled.fill(false);
+	}
+	return policy;
+}
+
+void Runtime::bus_event(char bus, bsw::BusEvent event)
+{
+	if (bus == 'A') {
+		bus_a.signal(event, now);
+		if (!bus_a.online()) {
+			bus_dcm = {};
+		}
+		report(Fault::bus_a, !bus_a.online());
+	} else if (bus == 'B') {
+		bus_b.signal(event, now);
+		report(Fault::bus_b, !bus_b.online());
+	}
+}
+
+bool Runtime::checkpoint(Millis gap)
+{
+	watchdog.complete(gap);
+	report(Fault::deadline, watchdog.overdue);
+	return !watchdog.overdue;
+}
+
 void Runtime::can(bsw::Frame frame)
 {
-	const auto result = router.receive(frame, power.routing());
+	auto policy = routing();
+	policy.awake = policy.awake && bus_a.online();
+	const auto result = router.receive(frame, policy);
 	gateway.observe(result, *this);
 	if (result.sample) {
 		vehicle.receive(*result.sample, now, *this);

@@ -11,7 +11,8 @@
 | 4 | [接口和运行](interfaces/host.md) | 进程间通信、持久化、签名与输入格式 |
 | 5 | [诊断与故障回放](interfaces/diagnostics.md) | 分组转发、DTC 状态、计数和冻结帧 |
 | 6 | [厂商资料与 CP 对照](architecture/industry-alignment.md) | 公开依据、代码落点和测试追溯 |
-| 7 | [验证记录](verification/review.md) | 实际验证、模拟范围、量产缺口 |
+| 7 | [运行监控与故障恢复](interfaces/supervision.md) | vcan、ISO-TP、看门狗、异步故障日志与中断恢复 |
+| 8 | [验证记录](verification/review.md) | 实际验证、模拟范围、量产缺口 |
 | 附录 | [早期开源调研](architecture/ncu-cp.md) | 历史方案对比，仅供选型参考 |
 
 带读建议从 [main.cpp](../main.cpp) 和 [EcuM 入口](../Project/System/ecum.cpp) 开始，使用[样例](../tests/fixtures/tbox.in)跟踪一条 CAN 帧进入 [PduR](../Project/BSW/Communication/pdur.cpp)、[RTE 事件分发](../Project/RTE/events.cpp)、[Gateway](../Project/Application/gateway_service/gateway_service.cpp) 和 [Vehicle](../Project/Application/vehicle_service/vehicle_service.cpp)，再看 [Telematics](../Project/Application/platform_service/platform_service.cpp) 如何等待确认。

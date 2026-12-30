@@ -8,6 +8,10 @@
 #include "BSW/Communication/pdur.hpp"
 #include "BSW/Diagnostics/dem.hpp"
 #include "BSW/System/bswm.hpp"
+#include "BSW/Communication/cansm.hpp"
+#include "BSW/Diagnostics/dcm.hpp"
+#include "BSW/System/wdgm.hpp"
+#include "BSW/System/journal.hpp"
 #include "BSW/Storage/nvm.hpp"
 #include <functional>
 #include <string>
@@ -25,6 +29,11 @@ class Runtime final : public Outputs {
 	asw::Telematics cloud;
 	bsw::BswM power;
 	bsw::Dem dem;
+	bsw::Dcm local_dcm, bus_dcm;
+	bsw::CanSM bus_a, bus_b;
+	bsw::WdgM watchdog;
+	bsw::Journal journal;
+	bsw::RoutingPolicy routing() const;
 	Millis next_report = 0;
 	std::uint64_t denied = 0;
 	Conditions conditions() const;
@@ -40,10 +49,16 @@ public:
 	bool route_group(std::string_view name, bool enabled);
 	Millis time_ms() const { return now; }
 	std::vector<std::string> output;
+	std::uint64_t tp_errors = 0, log_drops = 0;
+	std::function<void(Millis, Fault, bool)> fault_sink;
 	Runtime(bsw::NvM &state, std::function<bool()> verifier);
 	Runtime(const Runtime &) = delete;
 	Runtime &operator=(const Runtime &) = delete;
 	void can(bsw::Frame frame);
+	void bus_event(char bus, bsw::BusEvent event);
+	bool checkpoint(Millis gap);
+	std::string bus_diagnostic(std::string_view pdu);
+	void reset_controller() { local_dcm = {}; }
 	void ignition(bool active);
 	void location(Position fix);
 	void fence(Fence bounds);

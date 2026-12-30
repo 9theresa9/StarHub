@@ -1,0 +1,46 @@
+name: Linux NCU
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [host, sanitizers, vcan]
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsodium-dev libsystemd-dev ninja-build iproute2
+      - name: Configure C++20
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DNCU_SANITIZE=${{ matrix.check == 'sanitizers' && 'ON' || 'OFF' }}
+      - name: Build
+        run: cmake --build build --parallel 2
+      - name: Unit, layer and integration tests
+        if: matrix.check != 'vcan'
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+        run: ctest --test-dir build --output-on-failure
+      - name: SocketCAN and ISO-TP in a temporary namespace
+        if: matrix.check == 'vcan'
+        run: |
+          if ! modinfo vcan >/dev/null || ! modinfo can-isotp >/dev/null; then
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)"
+          fi
+          sudo modprobe vcan
+          sudo modprobe can-isotp
+          tools/test-vcan.sh

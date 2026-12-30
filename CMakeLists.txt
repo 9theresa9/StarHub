@@ -6,6 +6,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 option(NCU_SANITIZE "Run with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
+find_package(Threads REQUIRED)
+find_library(SYSTEMD_LIBRARY NAMES systemd libsystemd.so.0 REQUIRED)
 find_library(SODIUM_LIBRARY NAMES sodium libsodium.so.23 REQUIRED)
 add_library(ncu_options INTERFACE)
 target_include_directories(ncu_options INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/Project")

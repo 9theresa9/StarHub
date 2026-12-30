@@ -6,6 +6,6 @@ struct EventConfig {
 	Fault source;
 	unsigned dtc;
 };
-using EventTable = std::array<EventConfig, 9>;
+using EventTable = std::array<EventConfig, 12>;
 const EventTable &diagnostic_events();
 }

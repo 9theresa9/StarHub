@@ -14,7 +14,9 @@ struct ImageFiles {
 struct Settings {
 	Backend backend = Backend::replay;
 	bool with_bus = false;
+	bool isotp = false;
 	std::string socket_name = "ncu-tbox";
+	std::optional<std::string> log_dir;
 	std::optional<std::string> outbox;
 	std::optional<std::string> key_file;
 	std::optional<ImageFiles> firmware;

@@ -19,11 +19,11 @@ gateway-demo/
 │   │   └── ota_service/             升级条件与事务状态
 │   ├── RTE/                         类型、事件分发、调度与快照查询
 │   ├── BSW/
-│   │   ├── Communication/           CanIf、PduR、Com
+│   │   ├── Communication/           CanIf、PduR、Com、CanSM
 │   │   ├── Diagnostics/             Dcm、Dem
 │   │   ├── Security/                Csm
 │   │   ├── Storage/                 NvM
-│   │   └── System/                  BswM
+│   │   └── System/                  BswM、WdgM、故障变化日志
 │   ├── Config/
 │   │   ├── vehicle_profile/         通用车型矩阵与路由组
 │   │   └── diagnostics/             故障源与 DTC 映射
@@ -60,7 +60,7 @@ gateway-demo/
 
 ## 构建边界
 
-[顶层 CMake](../../CMakeLists.txt) 只启用 CXX。项目内部直接调用 C++ 接口。Linux 系统调用和 libsodium 保留其原生 ABI。安装了 sodium.h 时直接包含该头文件，仅有 libsodium.so.23 时由 Csm 内部声明所需外部函数。
+[顶层 CMake](../../CMakeLists.txt) 只启用 CXX。项目内部直接调用 C++ 接口。Linux 系统调用、libsystemd 和 libsodium 保留其原生 ABI。安装了 sodium.h 时直接包含该头文件，仅有 libsodium.so.23 时由 Csm 内部声明所需外部函数。
 
 [分层构建清单](../../Project/CMakeLists.txt) 定义六个静态库。ncu_system 负责装配，ncu_linux 对接 ncu_rte，ncu_rte 组合 ncu_application 和 ncu_bsw，ncu_bsw 链接 ncu_config 及 libsodium。新增实现文件时将其加入对应目标。System 只直接引用 BSW 的 NvM 头文件以管理存档生命周期。
 

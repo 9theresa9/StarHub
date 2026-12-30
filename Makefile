@@ -4,7 +4,7 @@ CMAKE ?= cmake
 SANITIZE ?= OFF
 WARN = -Wall -Wextra -Wpedantic -Werror -Wshadow -Wconversion -Wformat=2
 
-.PHONY: all configure tbox tbox-run service test tbox-test sanitize analyze test-vcan check-layers
+.PHONY: all configure tbox tbox-run service test tbox-test sanitize analyze test-vcan test-vcan-isolated check-layers
 all: configure
 	+@$(CMAKE) --build "$(BUILD)" --target gateway_link
 
@@ -25,6 +25,8 @@ test tbox-test: configure
 	ctest --test-dir "$(BUILD)" --output-on-failure
 test-vcan: all
 	python3 tests/integration/test_vcan.py "$(BUILD)/gateway"
+test-vcan-isolated: all
+	tools/test-vcan.sh "$(BUILD)/gateway"
 sanitize:
 	+$(MAKE) BUILD="$(BUILD)/sanitize" SANITIZE=ON test
 analyze: check-layers

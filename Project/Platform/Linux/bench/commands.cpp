@@ -1,5 +1,6 @@
 #include "Platform/Linux/bench/commands.hpp"
 #include "Platform/Linux/gnss/nmea.hpp"
+#include "Platform/Linux/os/supervision.hpp"
 #include <charconv>
 #include <cctype>
 #include <cstdlib>
@@ -77,6 +78,10 @@ bool command(Runtime &rt, std::string_view line, bool live)
 	}
 	auto &arg = args[0];
 	if (n == 0) {
+		if (cmd == "RESOURCES") {
+			rt.output.push_back(resources());
+			return true;
+		}
 		if (cmd == "LOGIN_OK") {
 			return rt.login();
 		}
@@ -85,6 +90,11 @@ bool command(Runtime &rt, std::string_view line, bool live)
 			return true;
 		}
 		return rt.query(cmd);
+	}
+	if (!live && n == 2 && cmd == "BUS" && (arg == "A" || arg == "B") &&
+	    (args[1] == "OFF" || args[1] == "RESTARTED")) {
+		rt.bus_event(arg.front(), args[1] == "OFF" ? bsw::BusEvent::off : bsw::BusEvent::restarted);
+		return true;
 	}
 	if (n == 2 && cmd == "ROUTE") {
 		return (args[1] == "ON" || args[1] == "OFF") && rt.route_group(arg, args[1] == "ON");

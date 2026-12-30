@@ -5,6 +5,9 @@
 #include "Platform/Linux/ipc/controller.hpp"
 #include "Platform/Linux/storage/checkpoint.hpp"
 #include "Platform/Linux/os/settings.hpp"
+#include "Platform/Linux/can/cantp.hpp"
+#include "Platform/Linux/os/supervision.hpp"
+#include "Platform/Linux/os/fault_log.hpp"
 #include <cerrno>
 #include <chrono>
 #include <csignal>
@@ -42,13 +45,25 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 	check(timerfd_settime(clock.get(), 0, &period, nullptr));
 	watch(ep.get(), clock.get());
 	watch(ep.get(), signals.get());
-	std::optional<Fd> rx, tx, listener, peer;
+	Supervisor supervisor;
+	std::optional<FaultLog> log;
+	if (settings.log_dir) {
+		log.emplace(settings.log_dir->c_str());
+		rt.fault_sink = [&](Millis ms, Fault fault, bool active) { log->post(ms, fault, active); };
+	}
+	std::optional<Fd> rx, tx, listener, peer, tp;
 	if (settings.with_bus) {
 		rx.emplace(socket(AF_CAN, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC, CAN_RAW));
 		tx.emplace(socket(AF_CAN, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC, CAN_RAW));
 		bind_can(rx->get(), "vcan0", false);
 		bind_can(tx->get(), "vcan1", true);
 		watch(ep.get(), rx->get());
+		watch(ep.get(), tx->get());
+		if (settings.isotp) {
+			tp.emplace(socket(AF_CAN, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, CAN_ISOTP));
+			bind_isotp(tp->get());
+			watch(ep.get(), tp->get());
+		}
 		rt.set_transmitter([&](const bsw::Frame &frame) {
 			return write_can(tx->get(), frame);
 		});
@@ -66,11 +81,14 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 		}
 		std::cout << "SERVICE READY" << std::endl;
 	}
+	supervisor.ready();
 	auto disconnect = [&] {
+		rt.reset_controller();
 		peer.reset();
 		rt.link(false);
 	};
 	auto start = std::chrono::steady_clock::now();
+	auto last_cycle = start;
 	std::array<epoll_event, 8> ready{};
 	for (;;) {
 		int count = epoll_wait(ep.get(), ready.data(), static_cast<int>(ready.size()), -1);
@@ -82,9 +100,13 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 			int fd = ready[static_cast<std::size_t>(i)].data.fd;
 			auto elapsed = std::chrono::steady_clock::now() - start;
 			rt.advance(static_cast<Millis>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()));
+			if (log) {
+				rt.log_drops = log->lost();
+			}
 			bool reply = false, accepted = false;
 			if (fd == signals.get()) {
 				storage.commit();
+				supervisor.stopping();
 				rt.status();
 				std::cout << rt.output.back() << std::endl;
 				return 0;
@@ -93,9 +115,17 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 				if (read(fd, &ticks, sizeof(ticks)) != sizeof(ticks) && errno != EAGAIN && errno != EINTR) {
 					throw std::runtime_error("timer read failed");
 				}
-			} else if (rx && fd == rx->get()) {
-				if (auto frame = read_can(fd)) {
-					rt.can(*frame);
+			} else if (tp && fd == tp->get()) {
+				if (!dispatch_isotp(fd, rt)) {
+					++rt.tp_errors;
+				}
+			} else if (rx && (fd == rx->get() || fd == tx->get())) {
+				if (auto input = read_can(fd, settings.isotp)) {
+					if (auto event = std::get_if<bsw::BusEvent>(&*input)) {
+						rt.bus_event(fd == rx->get() ? 'A' : 'B', *event);
+					} else if (fd == rx->get()) {
+						rt.can(std::get<bsw::Frame>(*input));
+					}
 				}
 			} else if (listener && fd == listener->get()) {
 				if (accept_controller(fd, peer)) {
@@ -114,6 +144,14 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 				}
 			}
 			rt.dispatch();
+			const bool periodic = fd == clock.get();
+			bool healthy = false;
+			if (periodic) {
+				const auto completed = std::chrono::steady_clock::now();
+				const auto gap = std::chrono::duration_cast<std::chrono::milliseconds>(completed - last_cycle);
+				healthy = rt.checkpoint(static_cast<Millis>(gap.count()));
+				last_cycle = completed;
+			}
 			storage.commit();
 			for (const auto &message : rt.output) {
 				if (peer && !send_packet(peer->get(), message)) {
@@ -123,6 +161,9 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 			rt.output.clear();
 			if (peer && reply && !send_packet(peer->get(), accepted ? "OK" : "REJECTED")) {
 				disconnect();
+			}
+			if (periodic) {
+				supervisor.complete(healthy);
 			}
 		}
 	}

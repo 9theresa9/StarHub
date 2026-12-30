@@ -21,6 +21,12 @@ Conditions Runtime::conditions() const
 
 void Runtime::report(Fault fault, bool active)
 {
+	if (active != ((dem.active() & static_cast<unsigned>(fault)) != 0)) {
+		journal.append(now, fault, active);
+		if (fault_sink) {
+			fault_sink(now, fault, active);
+		}
+	}
 	const auto &data = vehicle.data;
 	if (dem.set(fault, active, {now, static_cast<unsigned>(power.mode), data.millivolts,
 				     data.speed.value_or(-1), data.soc.value_or(-1)})) {
@@ -61,6 +67,12 @@ void Runtime::advance(Millis time)
 
 void Runtime::dispatch()
 {
+	if (bus_a.advance(now)) {
+		report(Fault::bus_a, false);
+	}
+	if (bus_b.advance(now)) {
+		report(Fault::bus_b, false);
+	}
 	vehicle.run(now, power.mode, *this);
 	if (upgrade.run(now, conditions())) {
 		power.wake(now);

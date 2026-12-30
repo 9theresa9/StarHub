@@ -1,9 +1,8 @@
 """Whole-process tests for Linux scheduling, local IPC, NvM and Csm."""
-import contextlib
 import hashlib
 import os
 from pathlib import Path
-import secrets
+import signal
 import socket
 import subprocess
 import sys
@@ -11,46 +10,9 @@ import tempfile
 import time
 import unittest
 
-binary = sys.argv.pop(1)
-env = {k: v for k, v in os.environ.items() if not k.startswith("NCU_")}
+from host import run, service, send
 
-
-def run(script, expected=0, **options):
-    result = subprocess.run([binary], input=script, text=True, capture_output=True,
-                            env={**env, **options}, timeout=5)
-    assert result.returncode == expected, (result.stderr, result.stdout)
-    assert "runtime error:" not in result.stderr
-    return result.stdout
-
-
-@contextlib.contextmanager
-def service(**options):
-    name = "ncu-" + secrets.token_hex(10)
-    with subprocess.Popen([binary], env={**env, **options, "NCU_BACKEND": "service", "NCU_SOCKET": name},
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
-        try:
-            assert proc.stdout.readline() == "Gateway started. \n"
-            assert proc.stdout.readline() == "SERVICE READY\n"
-            with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as peer:
-                peer.settimeout(4)
-                peer.connect("\0" + name)
-                yield peer
-        finally:
-            proc.terminate()
-            out, err = proc.communicate(timeout=4)
-            assert proc.returncode == 0 and "STATUS " in out and not err, (out, err)
-
-
-def send(peer, text, expected="OK"):
-    peer.sendall(text.encode())
-    lines = []
-    while True:
-        message = peer.recv(4096).decode()
-        assert message, "unexpected disconnect"
-        if message in ("OK", "REJECTED"):
-            assert message == expected, (text, message, lines)
-            return "\n".join(lines)
-        lines.append(message)
+sys.argv.pop(1)
 
 
 class Native(unittest.TestCase):
@@ -87,6 +49,129 @@ class Native(unittest.TestCase):
         self.key.write_bytes(os.urandom(32))
         run("IGN 1\n", **self.paths)
         self.assertEqual(self.data.read_bytes()[:4], b"NCU1")
+
+    def test_bus_off_requires_confirmation(self):
+        result = run("BUS B OFF\nBUS B OFF\nTICK 500\nCAN A 123#100E\nROUTES\n"
+                     "BUS B RESTARTED\nTICK 99\nBUSES\nBUS B OFF\nTICK 1\nBUSES\n"
+                     "BUS B RESTARTED\nTICK 100\nBUSES\nCAN A 123#0102\n"
+                     "UDS 1906E1000B01\nUDS 190201\nSTATUS\nSELFTEST\n")
+        self.assertIn("ROUTES awake=1 DRIVE=0 BODY=0 ENERGY=0", result)
+        self.assertIn("B=SETTLING off_a=0 off_b=1", result)
+        self.assertIn("B=BUS_OFF off_a=0 off_b=2", result)
+        self.assertIn("B=ONLINE off_a=0 off_b=2", result)
+        self.assertNotIn("TX B 123#100E", result)
+        self.assertIn("TX B 123#0102", result)
+        self.assertIn("5906E1000B200101", result)
+        self.assertIn("blocked=1 collected=2", result)
+        self.assertIn("SELFTEST PASS", result)
+        run("BUS C OFF\nBUS B UP\n", 2)
+
+    def test_fault_journal_bounds(self):
+        result = run("BUS A OFF\nBUS A RESTARTED\nTICK 100\n" * 18 + "TRACE\nHEALTH\n")
+        events = [line for line in result.splitlines() if line.startswith("TRACE ")]
+        self.assertEqual(len(events), 32)
+        self.assertEqual(events[0], "TRACE ms=200 bit=512 active=1")
+        self.assertEqual(events[-1], "TRACE ms=1800 bit=512 active=0")
+        self.assertIn("trace_lost=4", result)
+        self.assertIn("cycles=0 misses=0", result)
+
+    def test_session_expiry(self):
+        result = run("UDS 1003\nTICK 4900\nUDS 3E80\nTICK 4900\nUDS 22F186F1A0\n"
+                     "TICK 5000\nUDS 22F186\nUDS 1083\nUDS 22F186\nUDS 1001\n"
+                     "UDS 1002\nUDS 100100\nUDS 22F186FFFF\nUDS 22F1\n")
+        self.assertEqual([s[4:] for s in result.splitlines() if s.startswith("UDS ")],
+                         ["5003003201F4", "62F18603F1A000000000", "62F18601", "62F18603",
+                          "5001003201F4", "7F1012", "7F1013", "7F2231", "7F2213"])
+        run("", 1, NCU_ISOTP="1")
+        run("", 1, NCU_ISOTP="bad")
+
+    def test_async_fault_log(self):
+        log = self.folder / "faults.log"
+        log.write_bytes(b"x" * 65536)
+        log.chmod(0o600)
+        with service(NCU_LOG_DIR=str(self.folder)) as peer:
+            send(peer, "GNSS 101 202")
+            for value in (8000, 8100, 12000):
+                send(peer, f"BAT {value}")
+            self.assertIn("log_drops=0", send(peer, "HEALTH"))
+        rows = log.read_text().splitlines()
+        self.assertEqual(len(rows), 2)
+        self.assertRegex(rows[0], r"^WARN ms=[0-9]+ bit=128 active=1$")
+        self.assertRegex(rows[1], r"^INFO ms=[0-9]+ bit=128 active=0$")
+        self.assertEqual(log.stat().st_mode & 0o077, 0)
+        self.assertEqual((self.folder / "faults.log.1").stat().st_size, 65536)
+
+    def test_log_errors_are_visible(self):
+        log = self.folder / "faults.log"
+        original = self.key.read_bytes()
+        log.symlink_to(self.key)
+        with service(NCU_LOG_DIR=str(self.folder)) as peer:
+            send(peer, "BAT 8000")
+            for _ in range(100):
+                if "log_drops=1" in send(peer, "HEALTH"):
+                    break
+                time.sleep(0.01)
+            else:
+                self.fail("expected one log write error")
+            self.assertIn("E1000821", send(peer, "UDS 190201"))
+        self.assertEqual(original, self.key.read_bytes())
+
+    def test_watchdog_progress_and_recovery(self):
+        path = str(self.folder / "notify")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as observer:
+            observer.bind(path)
+            observer.settimeout(3)
+            with service(include_process=True, NOTIFY_SOCKET=path, WATCHDOG_USEC="1500000") as (peer, proc):
+                self.assertEqual(observer.recv(100), b"READY=1")
+                self.assertEqual(observer.recv(100), b"WATCHDOG=1")
+                send(peer, "BUS B OFF", "REJECTED")
+                self.assertIn("peak_rss_kib=", send(peer, "RESOURCES"))
+                proc.send_signal(signal.SIGSTOP)
+                try:
+                    time.sleep(0.45)
+                finally:
+                    proc.send_signal(signal.SIGCONT)
+                self.assertEqual(observer.recv(100), b"WATCHDOG=1")
+                health = send(peer, "HEALTH")
+                self.assertIn("overdue=0", health)
+                self.assertNotIn("misses=0", health)
+                self.assertIn("E1000C20", send(peer, "UDS 190220"))
+            self.assertEqual(observer.recv(100), b"STOPPING=1")
+        run("", 1, NCU_BACKEND="service", WATCHDOG_USEC="100")
+
+    def test_pending_checkpoint_recovery(self):
+        pending = self.folder / "queue.pending"
+        run("IGN 1\n", **self.paths)
+        previous = self.data.read_bytes()
+        run("BAT 8000\n", **self.paths)
+        newer = self.data.read_bytes()
+        self.data.rename(pending)
+        self.data.write_bytes(previous)
+        result = run("STATUS\nUDS 190220\n", **self.paths)
+        self.assertIn("depth=2", result)
+        self.assertIn("E1000820", result)
+        self.assertEqual(self.data.read_bytes(), newer)
+        self.assertFalse(pending.exists())
+        for bad in [previous, newer[:-1], b"broken"]:
+            pending.write_bytes(bad)
+            run("", 1, **self.paths)
+            self.assertEqual(self.data.read_bytes(), newer)
+            self.assertEqual(pending.read_bytes(), bad)
+        pending.write_bytes(newer)
+        self.data.unlink()
+        self.assertIn("depth=2", run("STATUS\n", **self.paths))
+        self.assertFalse(pending.exists())
+
+    def test_pending_invalid_diagnostics(self):
+        options = dict(NCU_OUTBOX=str(self.data))
+        run("IGN 1\n", **options)
+        original = self.data.read_bytes()
+        body = b"DM1 2\nx\n2\n"
+        pending = self.folder / "queue.pending"
+        pending.write_bytes(b"NCU0" + hashlib.blake2b(body, digest_size=32).digest() + body)
+        run("", 1, **options)
+        self.assertEqual(original, self.data.read_bytes())
+        self.assertTrue(pending.exists())
 
     def test_mono_timer_and_retry(self):
         with service() as peer:
@@ -229,7 +314,7 @@ class Native(unittest.TestCase):
         self.assertIn("590221E1000121E1000821", result)
         self.assertIn("UDS 590221\nUDS 590121010000", result)
         self.assertEqual(result.count("UDS "), 5)
-        self.assertEqual(len(result.splitlines()[-1].split()[-1]), 6 + 9 * 8)
+        self.assertEqual(len(result.splitlines()[-1].split()[-1]), 6 + 12 * 8)
 
     def test_read_dtc_invalid(self):
         requests = ["19", "1902", "190300", "1904FFFFFF01", "1906E1000402", "197E",

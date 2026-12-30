@@ -5,13 +5,15 @@ target_link_libraries(ncu_config PUBLIC ncu_options)
 
 add_library(ncu_bsw STATIC
     BSW/Communication/canif.cpp
+    BSW/Communication/cansm.cpp
     BSW/Communication/com.cpp
     BSW/Communication/pdur.cpp
     BSW/Diagnostics/dcm.cpp
     BSW/Diagnostics/dem.cpp
     BSW/Security/csm.cpp
     BSW/Storage/nvm.cpp
-    BSW/System/bswm.cpp)
+    BSW/System/bswm.cpp
+    BSW/System/wdgm.cpp)
 target_link_libraries(ncu_bsw PUBLIC ncu_options PRIVATE ncu_config "${SODIUM_LIBRARY}")
 
 add_library(ncu_application STATIC
@@ -30,15 +32,18 @@ add_library(ncu_linux STATIC
     Platform/Linux/bench/commands.cpp
     Platform/Linux/bench/replay.cpp
     Platform/Linux/can/socketcan.cpp
+    Platform/Linux/can/cantp.cpp
     Platform/Linux/gnss/nmea.cpp
     Platform/Linux/ipc/controller.cpp
     Platform/Linux/os/fd.cpp
+    Platform/Linux/os/fault_log.cpp
     Platform/Linux/os/reactor.cpp
     Platform/Linux/os/settings.cpp
+    Platform/Linux/os/supervision.cpp
     Platform/Linux/storage/checkpoint.cpp
     Platform/Linux/storage/files.cpp
     Platform/Linux/storage/image.cpp)
-target_link_libraries(ncu_linux PUBLIC ncu_rte)
+target_link_libraries(ncu_linux PUBLIC ncu_rte PRIVATE Threads::Threads "${SYSTEMD_LIBRARY}")
 
 add_library(ncu_system STATIC System/ecum.cpp)
 target_link_libraries(ncu_system PUBLIC ncu_options PRIVATE ncu_linux)

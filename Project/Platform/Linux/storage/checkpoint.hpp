@@ -8,11 +8,13 @@ namespace cp::host {
 struct Settings;
 class Storage {
 	bsw::NvM &memory;
-	std::string path;
+	std::string path, pending;
+	bool recovering = false;
 	std::optional<Fd> lock;
 	std::optional<bsw::Key> key;
 public:
 	Storage(bsw::NvM &state, const Settings &settings);
+	void finish_recovery();
 	void commit() const;
 };
 }

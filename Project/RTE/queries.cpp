@@ -29,11 +29,24 @@ bool Runtime::query(std::string_view name)
 		status();
 		return true;
 	} else if (name == "ROUTES") {
-		const auto policy = power.routing();
+		const auto policy = routing();
 		row << "ROUTES awake=" << policy.awake;
 		for (std::size_t i = 0; i < bsw::group_count; ++i) {
 			row << " " << bsw::group_names[i] << "=" << policy.forwards(static_cast<bsw::Group>(i));
 		}
+	} else if (name == "BUSES") {
+		row << "BUSES A=" << bus_a.label() << " B=" << bus_b.label()
+		    << " off_a=" << bus_a.count() << " off_b=" << bus_b.count();
+	} else if (name == "HEALTH") {
+		row << "HEALTH cycles=" << watchdog.cycles << " misses=" << watchdog.misses
+		    << " overdue=" << watchdog.overdue << " max_gap_ms=" << watchdog.max_gap
+		    << " log_drops=" << log_drops << " tp_errors=" << tp_errors << " trace_lost=" << journal.lost();
+	} else if (name == "TRACE") {
+		journal.visit([&](Millis ms, Fault fault, bool active) {
+			output.push_back("TRACE ms=" + std::to_string(ms) + " bit=" +
+				std::to_string(static_cast<unsigned>(fault)) + " active=" + std::to_string(active));
+		});
+		return true;
 	} else if (name == "TRIP") {
 		row << "TRIP id=" << vehicle.trip << " ms=" << vehicle.elapsed
 		    << " meters=" << vehicle.distance_units / 360000 << " moving=" << vehicle.data.moving
@@ -58,9 +71,17 @@ bool Runtime::query(std::string_view name)
 	return true;
 }
 
+std::string Runtime::bus_diagnostic(std::string_view pdu)
+{
+	if (!bus_a.online() || power.mode == Mode::sleep) {
+		return {};
+	}
+	return bus_dcm.diagnostic(pdu, dem, now);
+}
+
 void Runtime::diagnostic(std::string_view pdu)
 {
-	const auto reply = bsw::Dcm::diagnostic(pdu, dem);
+	const auto reply = local_dcm.diagnostic(pdu, dem, now);
 	if (!reply.empty()) {
 		output.push_back("UDS " + reply);
 	}

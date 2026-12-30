@@ -90,10 +90,26 @@ static std::string read_dtc(unsigned sub, std::string_view pdu, const Dem &dem)
 }
 
 /** @brief 只读应用 PDU。抑制正响应位不影响负响应，空字符串表示无须回包。 */
-std::string Dcm::diagnostic(std::string_view pdu, const Dem &dem)
+std::string Dcm::diagnostic(std::string_view pdu, const Dem &dem, Millis now)
 {
 	if (pdu.size() < 2 || pdu.size() % 2 || pdu.find_first_not_of("0123456789ABCDEF") != pdu.npos) {
 		return {};
+	}
+	if (now >= expires) {
+		session = 1;
+	}
+	expires = now + 5000;
+	if (pdu.starts_with("10")) {
+		if (pdu.size() != 4) {
+			return "7F1013";
+		}
+		const auto raw = value(pdu.substr(2));
+		const auto requested = raw & 0x7FU;
+		if (requested != 1 && requested != 3) {
+			return "7F1012";
+		}
+		session = requested;
+		return (raw & 0x80U) ? "" : "50" + hex(session, 1) + "003201F4";
 	}
 	if (pdu.starts_with("19") || pdu.starts_with("3E")) {
 		if (pdu.size() < 4 || (pdu.starts_with("3E") && pdu.size() != 4)) {
@@ -111,15 +127,24 @@ std::string Dcm::diagnostic(std::string_view pdu, const Dem &dem)
 	if (!pdu.starts_with("22")) {
 		return "7F" + std::string(pdu.substr(0, 2)) + "11";
 	}
-	if (pdu.size() != 6) {
+	// 台架最多一次读 8 个 DID，任一字段未知时不返回部分数据。
+	if (pdu.size() < 6 || (pdu.size() - 2) % 4 != 0 || pdu.size() > 34) {
 		return "7F2213";
 	}
-	if (pdu == "22F189") {
-		return "62F1894E43552D484F53542D302E31";
+	std::string response = "62";
+	for (std::size_t pos = 2; pos < pdu.size(); pos += 4) {
+		const auto id = pdu.substr(pos, 4);
+		response += id;
+		if (id == "F189") {
+			response += "4E43552D484F53542D302E31";
+		} else if (id == "F186") {
+			response += hex(session, 1);
+		} else if (id == "F1A0" || id == "F1A1") {
+			response += hex(id == "F1A0" ? dem.active() : dem.history(), 4);
+		} else {
+			return "7F2231";
+		}
 	}
-	if (pdu == "22F1A0" || pdu == "22F1A1") {
-		return "62" + std::string(pdu.substr(2)) + hex(pdu.back() == '0' ? dem.active() : dem.history(), 4);
-	}
-	return "7F2231";
+	return response;
 }
 }

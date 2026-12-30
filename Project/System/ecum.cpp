@@ -20,6 +20,7 @@ int run()
 		}
 		return settings.backend == host::Backend::replay;
 	});
+	storage.finish_recovery();
 	if (settings.backend == host::Backend::replay) {
 		return host::replay(runtime, storage);
 	}

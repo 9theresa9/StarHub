@@ -9,8 +9,37 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <stdexcept>
+#include <utility>
 
 namespace cp::host {
+static bool exists(const std::string &path)
+{
+	struct stat st{};
+	if (lstat(path.c_str(), &st) == 0) {
+		if (!S_ISREG(st.st_mode)) {
+			throw std::runtime_error("invalid checkpoint type");
+		}
+		return true;
+	}
+	if (errno != ENOENT) {
+		throw std::runtime_error("cannot inspect checkpoint");
+	}
+	return false;
+}
+
+static Fd open_parent(const std::string &path)
+{
+	const auto folder = std::filesystem::path(path).parent_path();
+	return Fd(open(folder.empty() ? "." : folder.c_str(), O_DIRECTORY | O_RDONLY | O_CLOEXEC));
+}
+
+static void publish(const std::string &pending, const std::string &path, const Fd &dir)
+{
+	if (rename(pending.c_str(), path.c_str()) || fsync(dir.get())) {
+		throw std::runtime_error("cannot publish checkpoint");
+	}
+}
+
 Storage::Storage(bsw::NvM &state, const Settings &settings) : memory(state)
 {
 	bsw::crypto_init();
@@ -30,23 +59,43 @@ Storage::Storage(bsw::NvM &state, const Settings &settings) : memory(state)
 	if (flock(lock->get(), LOCK_EX | LOCK_NB)) {
 		throw std::runtime_error("outbox already in use");
 	}
-	struct stat st{};
-	if (lstat(path.c_str(), &st) == 0) {
-		memory.restore(bsw::unprotect(load_file(path.c_str(), 65536), key ? &*key : nullptr));
-	} else if (errno != ENOENT) {
-		throw std::runtime_error("cannot inspect outbox");
+	pending = path + ".pending";
+	recovering = exists(pending);
+	auto read_snapshot = [&](const std::string &file) {
+		return bsw::unprotect(load_file(file.c_str(), 65536), key ? &*key : nullptr);
+	};
+	if (recovering) {
+		memory.restore(read_snapshot(pending));
+	}
+	if (exists(path)) {
+		bsw::NvM previous;
+		previous.restore(read_snapshot(path));
+		if (!recovering) {
+			memory = std::move(previous);
+		} else if (memory.sequence < previous.sequence ||
+			   memory.sequence - memory.pending.size() < previous.sequence - previous.pending.size()) {
+			throw std::runtime_error("stale pending checkpoint");
+		}
 	}
 }
 
-/** @brief 同目录独占临时文件，先同步内容，原子替换后再同步父目录。 */
+/** @brief RTE 校验诊断块之后才允许补完上一次中断的原子替换。 */
+void Storage::finish_recovery()
+{
+	if (recovering) {
+		publish(pending, path, open_parent(path));
+		recovering = false;
+	}
+}
+
+/** @brief 仅已同步且发布为 pending 的文件参与重启恢复。随机临时文件不参与选举。 */
 void Storage::commit() const
 {
 	if (!memory.changed || path.empty()) {
 		return;
 	}
 	auto block = bsw::protect(memory.encode(), key ? &*key : nullptr);
-	auto folder = std::filesystem::path(path).parent_path();
-	Fd dir(open(folder.empty() ? "." : folder.c_str(), O_DIRECTORY | O_RDONLY | O_CLOEXEC));
+	const auto dir = open_parent(path);
 	auto tmp = path + ".XXXXXX";
 	Fd fd(mkostemp(tmp.data(), O_CLOEXEC));
 	std::size_t used = 0;
@@ -61,13 +110,14 @@ void Storage::commit() const
 		}
 		used += static_cast<std::size_t>(n);
 	}
-	if (fsync(fd.get()) || rename(tmp.c_str(), path.c_str())) {
+	if (fsync(fd.get()) || rename(tmp.c_str(), pending.c_str())) {
 		unlink(tmp.c_str());
 		throw std::runtime_error("checkpoint commit failed");
 	}
 	if (fsync(dir.get())) {
 		throw std::runtime_error("directory sync failed");
 	}
+	publish(pending, path, dir);
 	memory.changed = false;
 }
 }
