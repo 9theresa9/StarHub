@@ -108,6 +108,14 @@ bool command(Runtime &rt, std::string_view line, bool live)
 		}
 		return rt.query(cmd);
 	}
+	if (cmd == "BLE") {
+		if (n == 1 && (arg == "UP" || arg == "DOWN")) {
+			return rt.simulate_ble({arg == "UP" ? BleState::waiting : BleState::offline});
+		}
+		int percent = 0;
+		return n == 2 && arg == "SAMPLE" && number(args[1], percent) && percent >= 0 &&
+		       percent <= 100 && rt.simulate_ble({BleState::ready, percent});
+	}
 	if (cmd == "CELL" && n <= 2) {
 		int quality = -1;
 		if (n == 2 && (!number(args[1], quality) || quality < 0)) {

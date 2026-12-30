@@ -61,6 +61,9 @@ bool Runtime::query(std::string_view name)
 	} else if (name == "RECORDER") {
 		output.push_back(record_status ? record_status() : "RECORDER disabled");
 		return true;
+	} else if (name == "BLE") {
+		row << "BLE state=" << ble.state() << " battery=" << ble.percentage() << " low=" << ble.low
+		    << " samples=" << ble.samples << " failures=" << ble.failures;
 	} else if (name == "CELL") {
 		const auto access = network.radio.access;
 		row << "CELL state=" << network.state() << " rat="

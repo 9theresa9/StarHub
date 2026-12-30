@@ -5,6 +5,11 @@
 
 namespace cp {
 using Millis = std::uint64_t;
+enum class BleState { offline, blocked, waiting, ready, stale, error };
+struct BleSample {
+	BleState state = BleState::offline;
+	int percent = -1;
+};
 enum class Trigger { none, manual, impact, sos };
 enum class Access { offline, absent, locked, searching, occupied, lte, nr };
 struct Radio {

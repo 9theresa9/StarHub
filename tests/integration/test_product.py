@@ -13,6 +13,23 @@ profile = fixtures / "passenger.signals"
 
 
 class Product(unittest.TestCase):
+    def test_ble_battery(self):
+        self.assertIn("BLE state=DISABLED", run("BLE\nBLE SAMPLE 1\n", 2))
+        out = run("BLE UP\nBLE\nBLE SAMPLE 15\nBLE\nBLE SAMPLE 19\nBLE\nBLE SAMPLE 20\nBLE\n"
+                  "TICK 15000\nBLE\nBLE SAMPLE 90\nBLE DOWN\nBLE\nTICK 31000\nBLE\n"
+                  "IGN 1\nBLE\n", NCU_BLE="virtual")
+        for value in ("WAITING", "READY battery=15 low=1", "READY battery=19 low=1",
+                      "READY battery=20 low=0", "STALE battery=-1", "SLEEP battery=-1"):
+            self.assertIn("BLE state=" + value, out)
+        self.assertEqual(out.count("BLE state=OFFLINE battery=-1"), 2)
+        run("BLE SAMPLE 101\n", 2, NCU_BLE="virtual")
+        run("", 1, NCU_BLE="bluez", NCU_BLE_DEVICE="AA:BB:CC:DD:EE:FF")
+        run("", 1, NCU_BACKEND="service", NCU_BLE="bluez", NCU_BLE_DEVICE="../../.")
+        with service(NCU_BLE="bluez", NCU_BLE_DEVICE="AA:BB:CC:DD:EE:FF",
+                     DBUS_SYSTEM_BUS_ADDRESS="unix:path=/nonexistent-ncu") as peer:
+            send(peer, "BLE SAMPLE 80", "REJECTED")
+            self.assertIn("battery=-1", send(peer, "BLE"))
+
     def test_recording_precedes_filter_and_survives_sleep(self):
         with tempfile.TemporaryDirectory() as folder:
             out = run("CAN A 124#FF00\nCAN A 125#ABCD\nTICK 31000\nCAN A 123#0102\n"

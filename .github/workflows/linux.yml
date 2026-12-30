@@ -109,11 +109,11 @@ jobs:
       - name: Install analysis tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends cppcheck valgrind ninja-build python3-venv \
+          sudo apt-get install -y --no-install-recommends dbus-daemon cppcheck valgrind ninja-build python3-venv \
             libsodium-dev zlib1g-dev libsystemd-dev libcurl4-openssl-dev libssl-dev libmosquitto-dev
           python3 -m venv "$RUNNER_TEMP/quality"
           echo "$RUNNER_TEMP/quality/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/quality/bin/pip" install cantools==40.2.1 gcovr==8.3
+          "$RUNNER_TEMP/quality/bin/pip" install cantools==40.2.1 gcovr==8.3 dbus-next==0.2.3
       - name: Import DBC and check dependency notices
         run: |
           python3 tools/check-dependencies.py
@@ -129,6 +129,7 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="--coverage -fprofile-update=atomic"
           cmake --build build --parallel 2
           ctest --test-dir build --output-on-failure -R '^(signals|layers|queue|native|replay|product|ethernet)$'
+          dbus-run-session -- python3 tests/integration/test_bluez.py build/tbox
           gcovr --root . --filter 'Project/' --html-details quality/coverage.html --xml quality/coverage.xml --print-summary
       - name: Check queue synchronization
         run: |

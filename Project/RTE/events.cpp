@@ -153,6 +153,15 @@ void Runtime::enable_modem(bool simulated)
 	network.simulated = simulated;
 }
 
+bool Runtime::simulate_ble(BleSample sample)
+{
+	if (!ble.simulated || !awake()) {
+		return false;
+	}
+	ble_sample(sample);
+	return true;
+}
+
 bool Runtime::simulate_radio(std::string_view action, int signal)
 {
 	if (!network.simulated || !awake()) {

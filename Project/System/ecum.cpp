@@ -23,6 +23,9 @@ int run()
 		}
 		return settings.backend == host::Backend::replay;
 	});
+	if (settings.virtual_ble || settings.ble_path) {
+		runtime.enable_ble(settings.virtual_ble);
+	}
 	if (settings.virtual_modem || settings.modem) {
 		runtime.enable_modem(settings.virtual_modem);
 	}

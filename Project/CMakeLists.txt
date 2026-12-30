@@ -23,6 +23,7 @@ add_library(ncu_bsw STATIC
 target_link_libraries(ncu_bsw PUBLIC ncu_options PRIVATE ncu_config "${SODIUM_LIBRARY}")
 
 add_library(ncu_application STATIC
+    Application/ble_service/ble_service.cpp
     Application/ecall_service/ecall_service.cpp
     Application/gateway_service/gateway_service.cpp
     Application/network_service/network_service.cpp
@@ -38,6 +39,7 @@ target_link_libraries(ncu_rte PUBLIC ncu_application ncu_bsw)
 add_library(ncu_linux STATIC
     Platform/Linux/bench/commands.cpp
     Platform/Linux/bench/replay.cpp
+    Platform/Linux/ble/bluez.cpp
     Platform/Linux/can/socketcan.cpp
     Platform/Linux/can/cantp.cpp
     Platform/Linux/cloud/client.cpp

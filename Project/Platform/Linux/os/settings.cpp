@@ -121,6 +121,27 @@ Settings read_settings()
 	if (auto name = environment("NCU_SOCKET")) {
 		settings.socket_name = *name;
 	}
+	const auto ble = environment("NCU_BLE");
+	const auto address = environment("NCU_BLE_DEVICE");
+	const auto adapter = number_option("NCU_BLE_ADAPTER", 0, 255);
+	if (ble == "bluez" && settings.backend == Backend::service && address && address->size() == 17) {
+		std::string path = "/org/bluez/hci" + std::to_string(adapter.value_or(0)) + "/dev_";
+		for (std::size_t i = 0; i < address->size(); ++i) {
+			const char c = (*address)[i];
+			if (i % 3 == 2 && c == ':') {
+				path += '_';
+			} else if (i % 3 != 2 && std::string_view("0123456789ABCDEF").find(c) != std::string_view::npos) {
+				path += c;
+			} else {
+				throw std::invalid_argument("invalid BLE address");
+			}
+		}
+		settings.ble_path = path;
+	} else if (ble == "virtual" && !address && !adapter && settings.backend != Backend::vcan) {
+		settings.virtual_ble = true;
+	} else if (ble || address || adapter) {
+		throw std::invalid_argument("invalid BLE configuration");
+	}
 	const auto modem = environment("NCU_MODEM");
 	const auto interface = environment("NCU_MODEM_IFACE");
 	const auto uuid = environment("NCU_MODEM_UUID");

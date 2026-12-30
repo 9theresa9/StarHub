@@ -90,6 +90,9 @@ void Runtime::dispatch()
 		request_out.reset();
 		cloud.link(false, now);
 	}
+	if (ble.enabled) {
+		ble.run(now, awake());
+	}
 	if (network.enabled) {
 		network.run(now, awake());
 		if (!network.connected) {

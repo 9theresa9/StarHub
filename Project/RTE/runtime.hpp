@@ -1,5 +1,6 @@
 #pragma once
 #include "RTE/ports.hpp"
+#include "Application/ble_service/ble_service.hpp"
 #include "Application/network_service/network_service.hpp"
 #include "BSW/Communication/someip.hpp"
 #include "BSW/Diagnostics/doip.hpp"
@@ -34,6 +35,7 @@ struct CloudRequest {
 /** @brief 单写者 RTE，连接应用 runnable、BSW 服务和主机输入。 */
 class Runtime final : public Outputs {
 	std::function<bool()> verify_image;
+	asw::BleService ble;
 	asw::Gateway gateway;
 	asw::Network network;
 	asw::Vehicle vehicle;
@@ -94,6 +96,9 @@ public:
 	void enable_cloud() { cloud_enabled = true; }
 	bool uses_cloud() const { return cloud_enabled; }
 	std::optional<CloudRequest> take_request();
+	void enable_ble(bool simulated) { ble.enabled = true; ble.simulated = simulated; }
+	void ble_sample(BleSample sample) { ble.observe(sample, now); }
+	bool simulate_ble(BleSample sample);
 	void enable_modem(bool simulated);
 	bool uses_modem() const { return network.enabled; }
 	bool network_ready() const { return awake() && (!network.enabled || network.connected); }

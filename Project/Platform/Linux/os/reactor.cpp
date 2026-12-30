@@ -1,5 +1,6 @@
 #include "Platform/Linux/os/reactor.hpp"
 #include "Platform/Linux/modem/manager.hpp"
+#include "Platform/Linux/ble/bluez.hpp"
 #include "Platform/Linux/recorder/recorder.hpp"
 #include "Platform/Linux/ethernet/server.hpp"
 #include "Platform/Linux/os/fd.hpp"
@@ -45,6 +46,10 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 	Supervisor supervisor;
 	auto recorder = Recorder::attach(rt, settings);
 	EthernetServer ethernet(settings.ethernet, storage, ep.get());
+	std::optional<Bluez> ble;
+	if (settings.ble_path) {
+		ble.emplace(*settings.ble_path);
+	}
 	std::optional<Manager> modem;
 	if (settings.modem) {
 		modem.emplace(*settings.modem);
@@ -195,6 +200,9 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 						accepted = !input.empty() && command(rt, input, true);
 					}
 				}
+			}
+			if (ble) {
+				ble->update(rt);
 			}
 			if (modem) {
 				modem->update(rt);

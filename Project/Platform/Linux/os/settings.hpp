@@ -32,6 +32,8 @@ struct ModemConfig {
 };
 
 struct Settings {
+	bool virtual_ble = false;
+	std::optional<std::string> ble_path;
 	bool virtual_modem = false;
 	std::optional<ModemConfig> modem;
 	std::optional<RecorderConfig> recorder;
