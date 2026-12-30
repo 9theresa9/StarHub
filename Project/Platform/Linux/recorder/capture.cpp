@@ -38,7 +38,15 @@ void Recorder::bench(const bsw::Frame &frame, Millis ms, bool tx)
 	entry.frame.can_id = frame.id;
 	entry.frame.len = static_cast<std::uint8_t>(frame.length);
 	std::memcpy(entry.frame.data, frame.data.data(), frame.length);
-	submit(entry);
+	if (input) {
+		submit(entry);
+	} else {
+		// 离线回放不受总线时序约束，写满磁盘应明确失败，不允许静默丢帧。
+		++captured;
+		if (!append(entry)) {
+			throw std::runtime_error("CAN replay recording failed");
+		}
+	}
 }
 
 /** @brief 专用 RAW 套接字不发送、不复用网关过滤器。保留 EFF、RTR、ERR 与 FD 标志。 */
@@ -127,6 +135,10 @@ std::string Recorder::status() const
 
 void Recorder::finish()
 {
+	if (finished) {
+		return;
+	}
+	finished = true;
 	if (reader.joinable()) {
 		reader.request_stop();
 		reader.join();
@@ -134,6 +146,8 @@ void Recorder::finish()
 	queue.close();
 	if (writer.joinable()) {
 		writer.join();
+	} else if (file && fdatasync(file->get())) {
+		++errors;
 	}
 }
 

@@ -126,12 +126,15 @@ jobs:
             --output-file=quality/cppcheck.txt Project main.cpp || { cat quality/cppcheck.txt; exit 1; }
       - name: Instrument and exercise the runtime
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS=--coverage
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="--coverage -fprofile-update=atomic"
           cmake --build build --parallel 2
           ctest --test-dir build --output-on-failure -R '^(signals|layers|queue|native|replay|product|ethernet)$'
           gcovr --root . --filter 'Project/' --html-details quality/coverage.html --xml quality/coverage.xml --print-summary
       - name: Check queue synchronization
-        run: valgrind --tool=helgrind --error-exitcode=1 --fair-sched=yes --log-file=quality/helgrind.txt build/test_queue
+        run: |
+          cmake -S . -B race -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          cmake --build race --target test_queue --parallel 2
+          valgrind --tool=helgrind --error-exitcode=1 --fair-sched=yes --log-file=quality/helgrind.txt race/test_queue
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:

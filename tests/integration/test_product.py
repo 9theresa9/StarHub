@@ -25,6 +25,15 @@ class Product(unittest.TestCase):
             self.assertEqual(rows[-1]["time"], "31000")
             self.assertEqual(rows[-1]["length"], "0")
 
+    def test_archive_keeps_every_segment(self):
+        with tempfile.TemporaryDirectory() as folder:
+            options = dict(NCU_RECORD_DIR=folder, NCU_RECORD_FILES="0", NCU_RECORD_KIB="4")
+            for _ in range(2):
+                out = run("CAN A 555#01020304\n" * 10000, **options)
+                self.assertIn("captured=10000 written=10000 queue_lost=0", out)
+            parts = list(Path(folder).glob("ncu-archive-*.csv"))
+            self.assertEqual(sum(len(part.read_text().splitlines()) - 1 for part in parts), 20000)
+
     def test_recording_retention_and_paths(self):
         with tempfile.TemporaryDirectory() as folder:
             options = dict(NCU_RECORD_DIR=folder, NCU_RECORD_FILES="3", NCU_RECORD_KIB="4")

@@ -57,13 +57,19 @@ void Recorder::rotate()
 		check(fdatasync(file->get()));
 		file.reset();
 	}
-	for (unsigned i = cfg.files - 1; i > 0; --i) {
-		const auto old = segment(i - 1);
-		if (renameat(dir, old.c_str(), dir, segment(i).c_str()) && errno != ENOENT) {
-			throw std::runtime_error("cannot rotate CAN recording");
+	std::string name;
+	if (cfg.files == 0) {
+		name = archive + std::to_string(written.load() ? rotations.load() + 1 : 0) + ".csv";
+	} else {
+		for (unsigned i = cfg.files - 1; i > 0; --i) {
+			const auto old = segment(i - 1);
+			if (renameat(dir, old.c_str(), dir, segment(i).c_str()) && errno != ENOENT) {
+				throw std::runtime_error("cannot rotate CAN recording");
+			}
 		}
+		name = segment(0);
 	}
-	file.emplace(openat(dir, segment(0).c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0600));
+	file.emplace(openat(dir, name.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0600));
 	if (!write_all(file->get(), header)) {
 		throw std::runtime_error("cannot write CAN recording header");
 	}
@@ -84,6 +90,10 @@ Recorder::Recorder(const RecorderConfig &config, bool live)
 	    flock(dir, LOCK_EX | LOCK_NB)) {
 		throw std::runtime_error("CAN recording directory must be private and exclusive");
 	}
+	if (!cfg.files) {
+		const auto stamp = std::chrono::system_clock::now().time_since_epoch();
+		archive = "ncu-archive-" + std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(stamp).count()) + "-";
+	}
 	for (unsigned i = 0; i < cfg.files; ++i) {
 		validate(dir, i);
 	}
@@ -102,8 +112,8 @@ Recorder::Recorder(const RecorderConfig &config, bool live)
 	}
 	if (input) {
 		reader = std::jthread([this](std::stop_token stop) { capture(stop); });
+		writer = std::jthread([this] { store(); });
 	}
-	writer = std::jthread([this] { store(); });
 }
 
 static unsigned dlc(const canfd_frame &frame, bool fd)
@@ -125,12 +135,16 @@ bool Recorder::append(const Entry &entry)
 	const auto id = frame.can_id;
 	const bool error = id & CAN_ERR_FLAG;
 	const bool remote = id & CAN_RTR_FLAG;
-	char name[IF_NAMESIZE]{entry.channel};
-	if (entry.index) {
-		if (!if_indextoname(static_cast<unsigned>(entry.index), name)) {
-			name[0] = '?';
+	char bench_name[]{entry.channel, 0};
+	if (entry.index && entry.index != last_index) {
+		if (if_indextoname(static_cast<unsigned>(entry.index), last_name)) {
+			last_index = entry.index;
+		} else {
+			last_name[0] = '?';
+			last_name[1] = 0;
+			last_index = -1;
 		}
-		for (char &c : name) {
+		for (char &c : last_name) {
 			if (c && !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
 			    (c >= 'A' && c <= 'Z') || c == '_' || c == '.' || c == '-')) {
 				c = '_';
@@ -140,7 +154,7 @@ bool Recorder::append(const Entry &entry)
 	char row[300];
 	const auto n = std::snprintf(row, sizeof(row), "%llu,%s,%d,%s,%s,%08X,%u,%s,%u,%u,%u,",
 		static_cast<unsigned long long>(entry.ns), entry.channel ? "virtual_ms" : "realtime_ns",
-		entry.index, name, entry.tx ? "TX" : "RX", id & CAN_EFF_MASK, (id & CAN_EFF_FLAG) ? 1U : 0U,
+		entry.index, entry.index ? last_name : bench_name, entry.tx ? "TX" : "RX", id & CAN_EFF_MASK, (id & CAN_EFF_FLAG) ? 1U : 0U,
 		error ? "ERR" : remote ? "RTR" : entry.fd ? "FD" : "CAN", dlc(frame, entry.fd),
 		static_cast<unsigned>(frame.len), entry.fd ? static_cast<unsigned>(frame.flags) : 0U);
 	if (n <= 0 || static_cast<std::size_t>(n) + 129 > sizeof(row)) {

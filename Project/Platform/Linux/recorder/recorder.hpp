@@ -6,6 +6,7 @@
 #include <atomic>
 #include <memory>
 #include <linux/can.h>
+#include <net/if.h>
 #include <thread>
 
 namespace cp { class Runtime; }
@@ -26,6 +27,10 @@ class Recorder {
 	std::atomic_uint64_t captured{}, written{}, dropped{}, kernel_lost{}, errors{}, rotations{};
 	std::uint32_t overflow = 0;
 	std::size_t bytes = 0;
+	int last_index = -1;
+	char last_name[IF_NAMESIZE]{};
+	std::string archive;
+	bool finished = false;
 	std::jthread writer, reader;
 	void submit(const Entry &entry);
 	void capture(std::stop_token stop);
