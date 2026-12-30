@@ -13,12 +13,13 @@ gateway-demo/
 │   ├── Application/                 应用软件 ASW
 │   │   ├── gateway_service/         帧处理结果、统计与转发故障
 │   │   ├── vehicle_service/         车辆状态、行程、运动、定位与围栏
+│   │   ├── network_service/         蜂窝状态、弱网与重拨
 │   │   ├── platform_service/        登录、心跳、确认与重试
 │   │   ├── ecall_service/           SOS 锁存和事件
 │   │   └── ota_service/             升级条件与事务状态
 │   ├── RTE/                         类型、事件分发、调度与快照查询
 │   ├── BSW/
-│   │   ├── Communication/           CanIf、PduR、Com、CanSM、SOME/IP、SD、E2E
+│   │   ├── Communication/           CanIf、PduR、Com、DBC 矩阵、CanSM、SOME/IP、SD、E2E
 │   │   ├── Diagnostics/             Dcm、Dem、DoIP
 │   │   ├── Security/                KeyM、SecOC、Csm
 │   │   ├── Storage/                 NvM
@@ -26,7 +27,7 @@ gateway-demo/
 │   ├── Config/
 │   │   ├── vehicle_profile/         通用车型矩阵与路由组
 │   │   └── diagnostics/             故障源与 DTC 映射
-│   ├── Platform/Linux/              os、can、ipc、storage、gnss、bench、cloud、ethernet
+│   ├── Platform/Linux/              os、can、ipc、storage、gnss、bench、cloud、ethernet、modem、recorder
 │   └── System/                      EcuM 启动与资源装配
 ├── config/linuxptp/                 gPTP 台架配置
 ├── tests/                           architecture、unit、integration、fixtures

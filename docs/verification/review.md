@@ -4,6 +4,13 @@
 
 [云端集成测试](../../tests/integration/test_cloud.py) 使用临时 CA、独立设备证书、回环 HTTPS 服务和 Mosquitto。覆盖身份错配、权限拒绝、登录及心跳、HTTPS 证书名称不匹配、错序和过期 ACK、坐标开关、加密补传及 MQTT 应用回执。云通信第一轮的[工作流记录](https://github.com/9theresa9/gateway-demo/actions/runs/52695306027)包含三项检查。后续结果以目标提交的运行记录为准。
 
+## 产品功能和持续质量检查
+
+- [产品测试](../../tests/integration/test_product.py)包括多信号解析、无效配置和质量转换、低压恢复、行程结束重启补传、虚拟模组断网重拨及缺失模组时的控制可用性。真实运营商接入尚未验收。
+- [记录仪验证](../../tests/integration/test_vcan.py)在独立命名空间内比对双通道原始数据，含标准帧、扩展帧、RTR、错误帧及 64 字节 CAN FD。回放测试还覆盖 4 KiB 分段、保留数量、拒绝符号链接和跨进程归档完整性。
+- quality 比对 cantools 转换输出，运行 Cppcheck 默认错误检查、带原子计数的 gcovr 覆盖率和独立无覆盖率插桩的 Helgrind 队列并发测试。覆盖率统计限定 Project 源码，执行 signals、queue、layers、replay、native、product、ethernet。并发检测范围仅为固定队列测试。host 与 sanitizers 另运行 cloud。sanitizers 开启 ASan、泄漏检测和 UBSan。
+- quality 产物包含覆盖率 HTML/XML、Cppcheck 输出、Helgrind 日志、直接构建依赖的版本与许可证文本、Python 工具清单及转换矩阵。许可证检查验证声明存在，仍需人工审核再分发条件。性能中位数低于父提交的 80% 时给出警告，内容不一致则测试失败。
+
 ## 证书生命周期验收
 
 在 GitHub 的 cloud 套件中，HTTPS 测试记录对端实际收到的证书序列号，检查半套文件、SIGHUP、自动检查、平台拒绝候选登录及旧身份恢复。短期证书自然到期后应暂停上报，成功替换后补发积压数据。MQTTS 使用独立 Broker 验证换证后的再次登录及身份代次。验收仅涉及临时 CA 和合成数据。
@@ -12,7 +19,7 @@
 
 [以太网集成测试](../../tests/integration/test_ethernet.py)用 Python 标准库独立编码校验 SOME/IP 双向认证和 P05。覆盖无效配置、篡改、重复、跨号、回绕、进程重启、热换钥和空闲断开。DoIP 覆盖分片、粘包、路由拒绝、会话隔离、诊断写入拒绝和超长帧断开。
 
-推送到 main 的提交说明含 `[benchmark]` 时，Linux NCU 的 host 任务在相同运行器编译第一父提交，执行[对比脚本](../../tests/integration/benchmark.py)。要求两个版本都支持相同的台架协议。五轮交替执行取中位数，校验两版输出一致。CAN 回放每轮 30 万帧，白名单转发、错误通道和未匹配各占三分之一。SOME/IP 每轮预热一次，再分别验证 2048 次串行快照和每批 32 条的流水线快照。结果包含主机调度、进程通信和客户端校验成本，不能推算物理总线带宽或整车最坏时延。
+Linux NCU 每次运行的 host 任务在相同运行器编译第一父提交，执行[对比脚本](../../tests/integration/benchmark.py)。要求两个版本都支持相同的台架协议。五轮交替执行取中位数，校验两版输出一致。CAN 回放每轮 30 万帧，白名单转发、错误通道和未匹配各占三分之一。SOME/IP 每轮预热一次，再分别验证 2048 次串行快照和每批 32 条的流水线快照。结果包含主机调度、进程通信和客户端校验成本，不能推算物理总线带宽或整车最坏时延。
 
 [GitHub 对比记录](https://github.com/9theresa9/gateway-demo/actions/runs/52703143993/job/163107151123)比较引入以太网的 `0e5b601` 和优化后的 `70d5dd3`。两版回放输出逐字节相同，认证快照解码结果相同。
 

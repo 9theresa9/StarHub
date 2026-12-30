@@ -132,3 +132,42 @@ with tempfile.TemporaryDirectory() as directory:
     assert any(r["kind"] == "FD" and r["dlc"] == "15" and bytes.fromhex(r["data"]) == bytes(range(64))
                for r in rows)
     print("Recorder checked all 260 frames on vcan0/vcan1 including FD, EFF, RTR and ERR")
+
+# 验证与网关并行时仍能看到被诊断协议栈消费的帧、转发回环以及休眠后的原始流量。
+with tempfile.TemporaryDirectory() as directory:
+    with service(NCU_RECORD_DIR=directory, NCU_VCAN="1", NCU_ISOTP="1") as peer, \
+         socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) as source, \
+         socket.socket(socket.AF_CAN, socket.SOCK_DGRAM, socket.CAN_ISOTP) as tp:
+        source.bind(("vcan0",))
+        tp.bind(("vcan0", 0x7E8, 0x7E0))
+        tp.settimeout(2)
+        diagnostic(tp, "3E00", "7E00")
+        can_send(source, 0x125, bytes.fromhex("ABCD"))
+        for _ in range(100):
+            if "written=4 " in send(peer, "RECORDER"):
+                break
+            time.sleep(0.01)
+        send(peer, "BAT 8000")
+        for _ in range(200):
+            if "mode=2 " in send(peer, "POWER"):
+                break
+            time.sleep(0.02)
+        else:
+            raise AssertionError("Power protection did not enter sleep")
+        for offset in range(0, 4096, 32):
+            for i in range(offset, offset + 32):
+                can_send(source, 0x125, i.to_bytes(2, "little"))
+            time.sleep(0.002)
+        for _ in range(200):
+            stats = send(peer, "RECORDER")
+            if "written=4100 " in stats:
+                break
+            time.sleep(0.01)
+        assert "captured=4100 written=4100 queue_lost=0 kernel_lost=0 errors=0" in stats, stats
+    with (Path(directory) / "ncu-can-0.csv").open() as stream:
+        rows = list(csv.DictReader(stream))
+    assert [r["id"] for r in rows[:2]] == ["000007E0", "000007E8"]
+    assert [(r["channel"], r["data"]) for r in rows[2:4]] == [("vcan0", "ABCD"), ("vcan1", "ABCD")]
+    assert all(r["channel"] == "vcan0" for r in rows[4:])
+    assert [int.from_bytes(bytes.fromhex(r["data"]), "little") for r in rows[4:]] == list(range(4096))
+    print("Recorder checked ISO-TP, gateway TX loopback and all 4096 frames during application sleep")

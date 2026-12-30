@@ -13,10 +13,11 @@ flowchart TB
     V["Vehicle · 车辆与行程"]
     E["Emergency · SOS"]
     U["Upgrade · 升级事务"]
+    NET["Network · 蜂窝承载"]
     T["Telematics · 会话与补传"]
   end
   R["RTE · 类型化端口与 runnable 调度"]
-  R --> G & V & E & U & T
+  R --> G & V & E & U & T & NET
   G & V & E & T -->|事件与故障| R
   subgraph BSW["基础软件"]
     C["CanIf"] --> P["PduR"] --> M["Com"]
@@ -37,6 +38,8 @@ flowchart TB
     F["文件系统"]
     TCP["TCP 端点 · DoIP 仅回环"]
     UDP["UDP · SOME/IP-SD"]
+    RAW["SocketCAN · 所有可见接口"] --> REC["记录仪 · 队列与写盘"] --> F
+    NM["ModemManager / NetworkManager"] <--> R
     H["网络工作线程 · HTTPS / MQTTS"]
   end
   O --> S --> R
@@ -58,7 +61,7 @@ flowchart TB
 
 - [ASW](../../Project/Application) 持有业务状态。车辆组件只接收物理量，无法直接读写 CAN、访问文件系统或拨号。
 - [RTE 端口](../../Project/RTE/ports.hpp) 定义信号、定位、加速度、运行条件、事件和故障。应用通过 `Outputs` 发布事件和报告故障。[Runtime](../../Project/RTE/runtime.cpp) 负责连接组件、构造事件快照、确定调度次序和调用服务。
-- [通信 BSW](../../Project/BSW/Communication/com.hpp) 负责接收过滤、静态路由、信号解码。PduR 对允许转发的匹配帧请求一次发送。关闭转发组或发送失败时仍可采集，逻辑休眠时同时禁用转发和采集。上行 ACK 超时只影响遥测记录。
+- [通信 BSW](../../Project/BSW/Communication/com.hpp) 负责接收过滤、静态路由、信号解码。PduR 对允许转发的匹配帧请求一次发送。关闭转发组或发送失败时仍可采集，逻辑休眠时停止转发和应用采集。独立[原始记录仪](../interfaces/recorder.md)仍可工作。上行 ACK 超时只影响遥测记录。
 - [服务 BSW](../../Project/BSW) 分别管理工作模式、故障、诊断、队列和序号。[Csm](../../Project/BSW/Security/csm.cpp) 调用系统 libsodium。密钥路径和文件描述符只在 Linux 侧出现。
 - [车载以太网](../interfaces/ethernet.md) 从 RTE 读取只读快照。KeyM 管理独立密钥，SecOC 持有连接挑战值，E2E 分别跟踪收发序号。DoIP 会话与本机、ISO-TP 分开，共享 Dem。
 - [Linux 环境](../../Project/Platform/Linux/os/reactor.cpp) 持有时钟、信号、套接字和描述符。[启动入口](../../Project/System/ecum.cpp) 校验配置、恢复持久化数据、注入验签服务，最后选择运行后端。
@@ -75,7 +78,7 @@ flowchart TB
 
 ## 调度和生命周期
 
-业务状态由单个事件循环写入。启用日志后，写盘线程只消费固定容量队列中的事件副本。详见[运行监控与恢复](../interfaces/supervision.md)。无 MCU 中断模拟、RTOS 任务、轮询延时或虚拟磁盘。每个就绪描述符每轮最多消费一个数据包。定时器按单调时间计算实际经过时间，进程暂停后合并过期的周期事件，避免恢复时集中补发。
+业务状态由单个事件循环写入。启用日志后，写盘线程只消费固定容量队列中的事件副本。详见[运行监控与恢复](../interfaces/supervision.md)。无 MCU 中断模拟、RTOS 任务、轮询延时或虚拟磁盘。以太网按有界批次收发，原始总线记录和蜂窝 D-Bus 操作分别由工作线程处理。定时器按单调时间计算实际经过时间，进程暂停后合并过期的周期事件，避免恢复时集中补发。
 
 | 触发 | 调度行为 |
 |---|---|
@@ -83,7 +86,7 @@ flowchart TB
 | 接收点火、定位、电源、IMU | 参数校验后投递到对应端口，状态变化触发事件 |
 | 50 ms 周期和每次就绪 | 复查信号年龄、行程、升级中止条件、电源模式、周期上报和登录重试 |
 | 点火有效 | 新建行程，每 10 s 生成周期快照，按有效车速区间计算行驶距离 |
-| 驻车满 30 s | 在 SOS 和升级均未占用时进入逻辑休眠，断开会话 |
+| 驻车满 30 s | 在 ACC、SOS 和升级均未占用时进入逻辑休眠，在途上传最多延长 5 秒。详见[电源管理](../interfaces/power-cellular.md) |
 | SOS | 独立锁存并唤醒。队列满仍保留当前进程的 SOS 状态 |
 | SIGINT、SIGTERM | 通过 signalfd 退出，提交待保存状态，打印统计并释放资源 |
 

@@ -42,6 +42,9 @@
 | `CLOUD` | 常驻服务查询传输协议及云回执计数 |
 | `LINK UP`、`LINK DOWN` | 模拟通信链路，逻辑休眠期间拒绝连接 |
 | `LOGIN_OK`、`ACK 1` | 登录成功，或确认指定的在途序号。旧 ACK、越序和重复 ACK 拒绝 |
+| `RECORDER` | [整车原始记录仪](recorder.md)状态、接收、写入、丢失和错误计数 |
+| `SIGNAL 消息.信号` | [导入信号](vehicle-profile.md#导入车型-dbc)的当前值或替代值及质量 |
+| `POWER`、`CELL` | [电源及模组](power-cellular.md)状态。支持 ACC、WAKE、WAKE_TIMER 和虚拟网络控制 |
 | `SCHED` | 当前事件线程 CPU、调度策略、优先级、最近及峰值唤醒延迟、合并节拍数。见[调度策略](supervision.md#调度策略) |
 | `ETH`、`KEY RELOAD` | service 查询[以太网台架](ethernet.md)状态或更换 SOME/IP 独立密钥 |
 | `STATUS`、`DTC`、`CLEAR` | 查看状态、故障位或清除已恢复的历史故障 |

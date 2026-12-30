@@ -4,7 +4,7 @@ Linux C++20 T-Box 与单向 CAN 网关。支持[车载以太网台架](docs/inte
 
 ## GitHub 编译与下载
 
-项目统一在 **GitHub Actions** 上编译。推送 main、提交拉取请求或手动触发 [Linux NCU](https://github.com/9theresa9/gateway-demo/actions/workflows/linux.yml) 后，选择目标提交的运行记录，检查 host、sanitizers 和 vcan 三项结果。Artifacts 中提供两份 JUnit 报告和 Linux x86_64 程序包。保留期为 14 天。
+项目统一在 **GitHub Actions** 上编译。推送 main、提交拉取请求或手动触发 [Linux NCU](https://github.com/9theresa9/gateway-demo/actions/workflows/linux.yml) 后，选择目标提交的运行记录，检查 host、sanitizers、vcan 和 quality 四项结果。Artifacts 提供 JUnit、覆盖率、依赖清单和 Linux x86_64 程序包。保留期为 14 天。
 
 宿主机使用 Ubuntu 24.04，程序动态链接 libsodium、libsystemd、libcurl、libmosquitto 和 OpenSSL。以下命令在仓库根目录执行，使用已登录且能访问仓库的 GitHub CLI 下载指定运行的产物。将 RUN_ID 设为页面上的运行编号，使用空的 dist 目录。
 
@@ -17,6 +17,17 @@ gh run download "$RUN_ID" --name "ncu-linux-x86_64-$SHA" --dir dist
 ```
 
 校验文件可检测下载损坏。REVISION 记录对应提交，程序包未签名。两个入口使用同一程序。
+
+## 整车 CAN 记录仪
+
+[记录仪](docs/interfaces/recorder.md)独立于 DBC 及转发白名单，可见的 SocketCAN 总线均参与采集。默认关闭。以下命令开启全量归档，需监测独立存储的可用空间。
+
+```sh
+install -d -m 700 "$HOME/ncu-can"
+NCU_BACKEND=service NCU_RECORD_DIR="$HOME/ncu-can" NCU_RECORD_FILES=0 ./dist/tbox
+```
+
+在另一终端运行 `printf 'RECORDER\n' | python3 tools/bench.py` 查看落盘和丢帧计数。详情见 [DBC 导入](docs/interfaces/vehicle-profile.md#导入车型-dbc)及[电源与蜂窝管理](docs/interfaces/power-cellular.md)。
 
 ## 运行本机服务
 
