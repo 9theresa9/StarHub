@@ -24,14 +24,6 @@
 #include <unistd.h>
 
 namespace cp::host {
-static void watch(int ep, int fd)
-{
-	epoll_event event{};
-	event.events = EPOLLIN;
-	event.data.fd = fd;
-	check(epoll_ctl(ep, EPOLL_CTL_ADD, fd, &event));
-}
-
 /** @brief 事件循环单写者。每轮每个就绪源最多消费一帧，慢客户端不阻塞收帧。 */
 int serve(Runtime &rt, Storage &storage, const Settings &settings)
 {
@@ -51,7 +43,7 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 	watch(ep.get(), clock.get());
 	watch(ep.get(), signals.get());
 	Supervisor supervisor;
-	EthernetServer ethernet(settings.ethernet, storage);
+	EthernetServer ethernet(settings.ethernet, storage, ep.get());
 	std::optional<CloudClient> cloud;
 	if (settings.cloud) {
 		rt.enable_cloud();
@@ -187,10 +179,10 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 				cloud->update(rt);
 			}
 			rt.dispatch();
+			ethernet.cycle(rt, fd);
 			const bool periodic = fd == clock.get();
 			bool healthy = false;
 			if (periodic) {
-				ethernet.cycle(rt);
 				const auto completed = std::chrono::steady_clock::now();
 				const auto gap = std::chrono::duration_cast<std::chrono::milliseconds>(completed - last_cycle);
 				healthy = rt.checkpoint(static_cast<Millis>(gap.count()));

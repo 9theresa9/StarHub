@@ -32,6 +32,14 @@ class TestReplay(unittest.TestCase):
         for key, value in expected.items():
             self.assertEqual(values[key], value, key)
 
+    def test_input_boundaries(self):
+        valid = "STATUS".ljust(127)
+        self.assertEqual(replay(valid + "\n" + valid).count("STATUS "), 2)
+        self.assertEqual(replay(valid + "x\nSTATUS\n", 2).count("STATUS "), 1)
+        self.assertNotIn("STATUS ", replay("STATUS\x00garbage", 2))
+        self.assertIn("TX B 123#0102", replay("\tCAN  A\t123#0102\r\n"))
+        self.assertIn("UDS 62F18601", replay("UDS 22f186"))
+
     def test_allow(self):
         out = replay(SPEED + "CAN A 125#FF00\n" + LOGIN + "ACK 1\nSTATUS")
         self.assertEqual(out.count("TX B 123#0102\n"), 1)

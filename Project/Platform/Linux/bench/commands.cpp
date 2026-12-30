@@ -4,7 +4,7 @@
 #include <charconv>
 #include <cctype>
 #include <cstdlib>
-#include <sstream>
+#include <string_view>
 
 namespace cp::host {
 template<class T>
@@ -66,20 +66,31 @@ bool command(Runtime &rt, std::string_view line, bool live)
 	if (line.size() > 127 || line.find('\0') != line.npos) {
 		return false;
 	}
-	std::istringstream fields{std::string(line)};
-	std::string cmd;
-	if (!(fields >> cmd) || cmd.front() == '#') {
+	auto token = [&]() {
+		while (!line.empty() && std::isspace(static_cast<unsigned char>(line.front()))) {
+			line.remove_prefix(1);
+		}
+		std::size_t end = 0;
+		while (end < line.size() && !std::isspace(static_cast<unsigned char>(line[end]))) {
+			++end;
+		}
+		const auto field = line.substr(0, end);
+		line.remove_prefix(end);
+		return field;
+	};
+	const auto cmd = token();
+	if (cmd.empty() || cmd.front() == '#') {
 		return true;
 	}
 	if (rt.uses_cloud() && (cmd == "LINK" || cmd == "LOGIN_OK" || cmd == "ACK")) {
 		return false;
 	}
-	std::array<std::string,5> args;
+	std::array<std::string_view, 5> args{};
 	std::size_t n = 0;
-	while (n < args.size() && fields >> args[n]) {
+	while (n < args.size() && !(args[n] = token()).empty()) {
 		++n;
 	}
-	auto &arg = args[0];
+	const auto arg = args.front();
 	if (n == 0) {
 		if (cmd == "RESOURCES") {
 			rt.output.push_back(resources());
@@ -176,14 +187,15 @@ bool command(Runtime &rt, std::string_view line, bool live)
 	} else if (cmd == "DID" && arg == "F189") {
 		rt.output.emplace_back("DID F189 NCU-HOST-0.1");
 	} else if (cmd == "UDS" && arg.size() % 2 == 0) {
-		for (auto &ch : arg) {
+		std::string pdu(arg);
+		for (auto &ch : pdu) {
 			auto byte = static_cast<unsigned char>(ch);
 			if (!std::isxdigit(byte)) {
 				return false;
 			}
 			ch = static_cast<char>(std::toupper(byte));
 		}
-		rt.diagnostic(arg);
+		rt.diagnostic(pdu);
 	} else {
 		return false;
 	}

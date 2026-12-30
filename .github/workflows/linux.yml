@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Install Linux dependencies
         run: |
           sudo apt-get update -qq
@@ -53,6 +54,17 @@ jobs:
           path: build/results.xml
           retention-days: 14
           if-no-files-found: warn
+      - name: Compare throughput with first parent
+        if: matrix.check == 'host' && github.event_name == 'push' && contains(github.event.head_commit.message, '[benchmark]')
+        run: |
+          set -o pipefail
+          cat /proc/sys/kernel/perf_event_paranoid
+          git rev-parse HEAD^ HEAD
+          parent=$(mktemp -d)
+          git archive HEAD^ | tar -x -C "$parent"
+          cmake -S "$parent" -B "$parent/build" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF
+          cmake --build "$parent/build" --target tbox --parallel 2
+          python3 tests/integration/benchmark.py "$parent/build/tbox" build/tbox | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Package Linux binaries
         if: matrix.check == 'host'
         run: |

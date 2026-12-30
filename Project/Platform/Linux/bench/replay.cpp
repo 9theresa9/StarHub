@@ -2,6 +2,7 @@
 #include "Platform/Linux/bench/commands.hpp"
 #include "Platform/Linux/storage/checkpoint.hpp"
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 namespace cp::host {
@@ -12,39 +13,35 @@ int replay(Runtime &rt, Storage &storage)
 		return true;
 	});
 	int status = 0;
-	std::string line;
-	bool too_long = false;
-	auto submit = [&] {
-		if (too_long || !command(rt, line, false)) {
+	char line[128];
+	while (std::cin.getline(line, sizeof(line)) || std::cin.gcount()) {
+		const auto bytes = std::cin.gcount();
+		const bool too_long = std::cin.fail();
+		if (too_long) {
+			if (std::cin.bad()) {
+				return 1;
+			}
+			std::cin.clear();
+			std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+		}
+		// gcount 包括已读的换行符，文件末尾最后一行可能没有换行。
+		const auto size = static_cast<std::size_t>(bytes - (std::cin.eof() ? 0 : 1));
+		if (too_long || !command(rt, {line, size}, false)) {
 			std::cerr << "Rejected input\n";
 			status = 2;
 		} else {
 			rt.dispatch();
 		}
 		storage.commit();
-		for (const auto &msg : rt.output) {
-			std::cout << msg << '\n';
+		if (!rt.output.empty()) {
+			for (const auto &msg : rt.output) {
+				std::cout << msg << '\n';
+			}
+			rt.output.clear();
+			if (!std::cout.flush()) {
+				throw std::runtime_error("output unavailable");
+			}
 		}
-		rt.output.clear();
-		std::cout.flush();
-		if (!std::cout) {
-			throw std::runtime_error("output unavailable");
-		}
-		line.clear();
-		too_long = false;
-	};
-	char c;
-	while (std::cin.get(c)) {
-		if (c == '\n') {
-			submit();
-		} else if (line.size() < 127) {
-			line += c;
-		} else {
-			too_long = true;
-		}
-	}
-	if (!line.empty() || too_long) {
-		submit();
 	}
 	return std::cin.bad() ? 1 : status;
 }

@@ -4,6 +4,8 @@
 
 int main()
 {
+	std::ios::sync_with_stdio(false);
+	std::cin.tie(nullptr);
 	try {
 		std::cout << "Gateway started. \n" << std::flush;
 		return cp::system::run();

@@ -12,6 +12,7 @@ class Storage;
 /** @brief 每端口一个单连接接收器。半帧、待发数据和协议状态同生共灭。 */
 template<class SessionType>
 class Endpoint {
+	int ep;
 	Fd listener;
 	struct Client {
 		Fd socket;
@@ -23,12 +24,12 @@ class Endpoint {
 		Client(int fd, Millis until) : socket(fd), deadline(until) {}
 	};
 	std::optional<Client> client;
-	bool flush();
+	void flush(bool resumed);
 public:
-	explicit Endpoint(std::uint16_t port);
-	void close() { client.reset(); }
+	explicit Endpoint(std::uint16_t port, int poller);
+	void close();
 	template<class Handler>
-	void cycle(const Runtime &rt, Handler handle);
+	void cycle(const Runtime &rt, int ready, Handler handle);
 };
 
 class EthernetServer {
@@ -39,9 +40,9 @@ class EthernetServer {
 	std::optional<Endpoint<bsw::SomeIp>> someip;
 	std::optional<Endpoint<bsw::DoIP>> doip;
 public:
-	EthernetServer(const EthernetConfig &config, const Storage &state);
+	EthernetServer(const EthernetConfig &config, const Storage &state, int poller);
 	bool reload();
-	void cycle(const Runtime &rt);
+	void cycle(const Runtime &rt, int ready);
 	std::string status() const;
 };
 }
