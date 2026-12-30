@@ -63,28 +63,37 @@ static std::optional<CloudConfig> cloud_config(const Settings &settings)
 	return cfg;
 }
 
-static std::uint16_t tcp_port(const char *name)
+static std::optional<unsigned> number_option(const char *name, unsigned low, unsigned high)
 {
 	const auto text = environment(name);
 	if (!text) {
-		return 0;
+		return {};
 	}
-	std::uint16_t value = 0;
+	unsigned value = 0;
 	const auto end = text->data() + text->size();
 	const auto parsed = std::from_chars(text->data(), end, value);
-	if (parsed.ec != std::errc{} || parsed.ptr != end || value < 1024) {
-		throw std::invalid_argument("invalid Ethernet bench port");
+	if (parsed.ec != std::errc{} || parsed.ptr != end || value < low || value > high) {
+		throw std::invalid_argument(name);
 	}
 	return value;
+}
+
+static std::uint16_t port_number(const char *name)
+{
+	return static_cast<std::uint16_t>(number_option(name, 1024, 65535).value_or(0));
 }
 
 static EthernetConfig ethernet_config(Backend backend)
 {
 	const auto secret = environment("NCU_SECOC_KEY_FILE");
-	EthernetConfig config{tcp_port("NCU_SOMEIP_PORT"), tcp_port("NCU_DOIP_PORT"), secret.value_or("")};
-	if ((config.someip || config.doip || secret) && (backend != Backend::service ||
-	    (config.someip && config.someip == config.doip) ||
-	    (config.someip ? config.secret.empty() : secret.has_value()))) {
+	const auto device = environment("NCU_VLAN_IFACE");
+	EthernetConfig config{port_number("NCU_SOMEIP_PORT"), port_number("NCU_DOIP_PORT"), secret.value_or(""),
+		port_number("NCU_SD_PORT"), static_cast<std::uint16_t>(number_option("NCU_VLAN_ID", 1, 4094).value_or(0)),
+		device.value_or("")};
+	if ((!config.someip && (secret || config.sd || config.vlan || device)) ||
+	    ((config.someip || config.doip) && backend != Backend::service) ||
+	    (config.someip && (config.someip == config.doip || config.secret.empty())) ||
+	    (config.vlan ? config.interface.empty() : device.has_value())) {
 		throw std::invalid_argument("invalid Ethernet bench configuration");
 	}
 	return config;
@@ -126,6 +135,11 @@ Settings read_settings()
 	}
 	settings.cloud = cloud_config(settings);
 	settings.ethernet = ethernet_config(settings.backend);
+	settings.cpu = number_option("NCU_CPU", 0, 1023);
+	settings.rr_priority = number_option("NCU_RR_PRIORITY", 1, 99);
+	if (settings.backend == Backend::replay && (settings.cpu || settings.rr_priority)) {
+		throw std::invalid_argument("scheduler settings require live service");
+	}
 	return settings;
 }
 }

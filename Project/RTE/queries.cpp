@@ -13,9 +13,9 @@ bsw::Snapshot Runtime::snapshot() const
 		static_cast<std::uint16_t>(d.millivolts), dem.active()};
 }
 
-bsw::Bytes Runtime::diagnostic_ip(bsw::DoIP &session, bsw::View frame) const
+void Runtime::diagnostic_ip(bsw::DoIP &session, bsw::Writer &out, bsw::View frame) const
 {
-	return session.request(frame, dem, now);
+	session.request(out, frame, dem, now);
 }
 
 void Runtime::status()

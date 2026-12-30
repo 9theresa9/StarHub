@@ -21,22 +21,30 @@ def replay(program):
     return 300000 / elapsed, result.stdout
 
 
-def someip(program):
+def someip(program, width=1):
     host.binary = program
     number = port()
     with host.service(NCU_SOMEIP_PORT=number, NCU_SECOC_KEY_FILE=str(secret)) as peer, connect(number) as sock:
         nonce = hello(sock)
-        packets = [request(key, nonce, i, i + 1) for i in range(41)]
+        count = 2048
+        packets = [request(key, nonce, i % 256, i + 1) for i in range(count + 1)]
+        batches = [b"".join(packets[i:i + width]) for i in range(1, count + 1, width)]
         sock.sendall(packets[0])
         snapshot(sock, key, nonce, 0, 1)
         start = time.perf_counter()
         data = []
-        for i in range(1, 41):
-            sock.sendall(packets[i])
-            data.append(snapshot(sock, key, nonce, i, i + 1))
+        for batch in batches:
+            sock.sendall(batch)
+            for _ in range(width):
+                i = len(data) + 1
+                data.append(snapshot(sock, key, nonce, i % 256, i + 1))
         elapsed = time.perf_counter() - start
-        assert "served=41 " in host.send(peer, "ETH")
-        return 40 / elapsed, data
+        assert f"served={count + 1} " in host.send(peer, "ETH")
+        return count / elapsed, data
+
+
+def pipeline(program):
+    return someip(program, 32)
 
 
 def compare(workload):
@@ -64,3 +72,4 @@ with tempfile.TemporaryDirectory() as tmp:
     print("--- | ---: | ---: | ---:")
     compare(replay)
     compare(someip)
+    compare(pipeline)

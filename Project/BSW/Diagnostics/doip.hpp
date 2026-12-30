@@ -8,6 +8,6 @@ class DoIP {
 	bool activated = false;
 	Dcm dcm;
 public:
-	Bytes request(View frame, const Dem &dem, Millis now);
+	void request(Writer &out, View frame, const Dem &dem, Millis now);
 };
 }

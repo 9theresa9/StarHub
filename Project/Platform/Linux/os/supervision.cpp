@@ -1,4 +1,9 @@
 #include "Platform/Linux/os/supervision.hpp"
+#include "Platform/Linux/os/settings.hpp"
+#include "Platform/Linux/os/fd.hpp"
+#include <algorithm>
+#include <sched.h>
+#include <sys/timerfd.h>
 #include <cstdint>
 #include <sstream>
 #include <stdexcept>
@@ -23,6 +28,54 @@ Supervisor::Supervisor()
 	if (enabled > 0) {
 		interval = std::chrono::microseconds(timeout / 3);
 	}
+}
+
+static constexpr auto period = std::chrono::milliseconds(50);
+
+/** @brief 工作线程创建后仅调整当前事件线程。请求无法满足时不发布 READY。 */
+void Supervisor::configure(const Settings &settings, int timer)
+{
+	if (settings.cpu) {
+		cpu_set_t allowed;
+		check(sched_getaffinity(0, sizeof(allowed), &allowed));
+		const auto cpu = *settings.cpu;
+		if (cpu >= CPU_SETSIZE || !CPU_ISSET(cpu, &allowed)) {
+			throw std::invalid_argument("CPU outside process affinity mask");
+		}
+		CPU_ZERO(&allowed);
+		CPU_SET(cpu, &allowed);
+		check(sched_setaffinity(0, sizeof(allowed), &allowed));
+	}
+	if (settings.rr_priority) {
+		sched_param policy{};
+		policy.sched_priority = static_cast<int>(*settings.rr_priority);
+		check(sched_setscheduler(0, SCHED_RR, &policy));
+	}
+	constexpr timespec interval_spec{0, std::chrono::duration_cast<std::chrono::nanoseconds>(period).count()};
+	const itimerspec spec{interval_spec, interval_spec};
+	deadline = Clock::now() + period;
+	check(timerfd_settime(timer, 0, &spec, nullptr));
+}
+
+/** @brief 记录最早未处理到期点的延迟。合并唤醒只计一次调度，累计丢失节拍。 */
+void Supervisor::sample(std::uint64_t ticks)
+{
+	const auto delay = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - deadline);
+	late_us = std::max<std::int64_t>(0, delay.count());
+	peak_us = std::max(peak_us, late_us);
+	skipped += ticks - 1;
+	deadline += period * static_cast<std::int64_t>(ticks);
+}
+
+std::string Supervisor::status() const
+{
+	sched_param policy{};
+	check(sched_getparam(0, &policy));
+	std::ostringstream row;
+	row << "SCHED cpu=" << sched_getcpu() << " policy=" << sched_getscheduler(0)
+	    << " priority=" << policy.sched_priority << " late_us=" << late_us
+	    << " peak_us=" << peak_us << " skipped=" << skipped;
+	return row.str();
 }
 
 void Supervisor::ready()

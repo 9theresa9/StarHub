@@ -17,12 +17,12 @@ public:
 /** @brief 每条 TCP 会话独享随机挑战。完整新鲜度参与认证，收发使用不同数据 ID。 */
 class SecOC {
 	std::array<std::uint8_t, 16> challenge{};
-	Bytes authenticated(std::uint16_t id, View message) const;
+	void tag(const Key &key, std::uint16_t id, View message, Buffer result) const;
 public:
 	static constexpr std::size_t tag_size = 32;
 	SecOC();
 	View nonce() const { return challenge; }
 	bool verify(const Key &key, std::uint16_t id, View secured) const;
-	void sign(const Key &key, std::uint16_t id, Bytes &message) const;
+	void sign(const Key &key, std::uint16_t id, Writer &message) const;
 };
 }

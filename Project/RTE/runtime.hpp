@@ -72,7 +72,7 @@ public:
 	bool checkpoint(Millis gap);
 	std::string bus_diagnostic(std::string_view pdu);
 	bsw::Snapshot snapshot() const;
-	bsw::Bytes diagnostic_ip(bsw::DoIP &session, bsw::View frame) const;
+	void diagnostic_ip(bsw::DoIP &session, bsw::Writer &out, bsw::View frame) const;
 	void reset_controller() { local_dcm = {}; }
 	void ignition(bool active);
 	void location(Position fix);

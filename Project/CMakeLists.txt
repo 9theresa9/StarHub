@@ -7,6 +7,7 @@ add_library(ncu_bsw STATIC
     BSW/Communication/canif.cpp
     BSW/Communication/e2e.cpp
     BSW/Communication/someip.cpp
+    BSW/Communication/sd.cpp
     BSW/Communication/cansm.cpp
     BSW/Communication/com.cpp
     BSW/Communication/pdur.cpp
@@ -43,6 +44,7 @@ add_library(ncu_linux STATIC
     Platform/Linux/cloud/mqtt.cpp
     Platform/Linux/gnss/nmea.cpp
     Platform/Linux/ethernet/server.cpp
+    Platform/Linux/ethernet/network.cpp
     Platform/Linux/ipc/controller.cpp
     Platform/Linux/os/fd.cpp
     Platform/Linux/os/fault_log.cpp

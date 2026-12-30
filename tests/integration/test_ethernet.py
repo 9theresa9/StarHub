@@ -85,6 +85,19 @@ def doip(kind, data):
     return struct.pack(">BBHI", 2, 0xfd, kind, len(body)) + body
 
 
+find_service = bytes.fromhex(
+    "ffff8100 00000024 00000001 01010200 c0000000 00000010 "
+    "00000000 5100ffff ff000003 ffffffff 00000000")
+
+
+def check_offer(data, ip, number, sequence=1):
+    expected = bytes.fromhex("ffff8100 00000030") + struct.pack(">I", sequence)
+    expected += bytes.fromhex("01010200 c0000000 00000010 01000010 51000001 01000003 "
+                              "00000000 0000000c 00090400")
+    expected += socket.inet_aton(ip) + struct.pack(">HH", 6, int(number))
+    assert data == expected, data.hex()
+
+
 activate = doip(5, "0e00 00 00000000")
 activated = doip(6, "0e00 1000 10 00000000")
 ack = doip(0x8002, "1000 0e00 00")
@@ -117,6 +130,46 @@ class Ethernet(unittest.TestCase):
         self.file.chmod(0o600)
         self.file.write_bytes(bytes(32))
         run("", 1, NCU_BACKEND="service", **self.options)
+
+    def test_discovery_and_vlan_configuration(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            sd = probe.getsockname()[1]
+        run("", 1, NCU_BACKEND="service", NCU_SD_PORT=str(sd))
+        for invalid in [{"NCU_VLAN_ID": "42"}, {"NCU_VLAN_IFACE": "lo"},
+                        {"NCU_VLAN_IFACE": "lo", "NCU_VLAN_ID": "42"},
+                        {"NCU_VLAN_IFACE": "bad", "NCU_VLAN_ID": "4095"}]:
+            run("", 1, NCU_BACKEND="service", **self.options, **invalid)
+        with service(**self.options, NCU_SD_PORT=str(sd)) as peer, socket.socket(
+                socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.settimeout(2)
+            probe.connect(("127.0.0.1", sd))
+            probe.send(find_service + b"x")
+            probe.send(find_service[:28] + b"xx" + find_service[30:])
+            for sequence in [1, 2]:
+                probe.send(find_service)
+                check_offer(probe.recv(128), "127.0.0.1", self.port, sequence)
+            self.assertIn("offers=2 sd_drops=2", send(peer, "ETH"))
+
+    def test_pipeline_and_recovery(self):
+        with service(**self.options) as peer:
+            with connect(self.port) as sock:
+                nonce = hello(sock)
+                batch = b"".join(request(self.key, nonce, i % 256, i + 1) for i in range(512))
+                sock.sendall(batch)
+                for i in range(512):
+                    snapshot(sock, self.key, nonce, i % 256, i + 1)
+                sock.sendall(bytes.fromhex("51000002ffffffff"))
+                self.assertEqual(sock.recv(1), b"")
+            with connect(self.port) as sock:
+                other = hello(sock)
+                self.assertNotEqual(other, nonce)
+                sock.sendall(batch[:60] + request(self.key, other, 0, 1))
+                snapshot(sock, self.key, other, 0, 1)
+                stats = send(peer, "ETH")
+                self.assertIn("served=513 invalid=0 auth=1", stats)
+                self.assertIn("someip_oversize=1", stats)
+                self.assertNotIn("someip_batches=0", stats)
 
     def test_authenticated_snapshot(self):
         with service(**self.options) as peer, connect(self.port) as sock:

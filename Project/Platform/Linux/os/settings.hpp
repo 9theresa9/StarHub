@@ -16,10 +16,13 @@ struct ImageFiles {
 struct EthernetConfig {
 	std::uint16_t someip = 0, doip = 0;
 	std::string secret;
+	std::uint16_t sd = 0, vlan = 0;
+	std::string interface{};
 };
 
 struct Settings {
 	EthernetConfig ethernet;
+	std::optional<unsigned> cpu, rr_priority;
 	Backend backend = Backend::replay;
 	bool with_bus = false;
 	bool isotp = false;

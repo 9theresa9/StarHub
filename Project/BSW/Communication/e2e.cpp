@@ -18,16 +18,15 @@ static std::uint16_t checksum(View body, std::uint16_t id)
 	return static_cast<std::uint16_t>(crc);
 }
 
-Bytes Profile5::protect(View payload, std::uint16_t id, std::uint8_t counter)
+void Profile5::protect(Buffer block, std::uint16_t id, std::uint8_t counter)
 {
-	Bytes block{0, 0, counter};
-	for (auto byte : payload) {
-		block.push_back(byte);
+	if (block.size() < 3) {
+		throw std::length_error("missing P05 header");
 	}
+	block[2] = counter;
 	const auto crc = checksum(View(block).subspan(2), id);
 	block[0] = static_cast<std::uint8_t>(crc);
 	block[1] = static_cast<std::uint8_t>(crc >> 8U);
-	return block;
 }
 
 Profile5::Result Profile5::check(View block, std::uint16_t id)

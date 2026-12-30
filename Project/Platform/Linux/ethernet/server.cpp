@@ -4,7 +4,9 @@
 #include "RTE/runtime.hpp"
 #include <cerrno>
 #include <sys/epoll.h>
+#include <cstring>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sstream>
 #include <stdexcept>
 #include <sys/socket.h>
@@ -17,16 +19,13 @@ static bool retry()
 }
 
 template<class SessionType>
-Endpoint<SessionType>::Endpoint(std::uint16_t port, int poller)
+Endpoint<SessionType>::Endpoint(std::uint16_t port, int poller, const EthernetConfig &config)
 	: ep(poller), listener(socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0))
 {
 	const int enable = 1;
 	check(setsockopt(listener.get(), SOL_SOCKET, SO_REUSEADDR, &enable, sizeof(enable)));
-	sockaddr_in address{};
-	address.sin_family = AF_INET;
-	address.sin_port = htons(port);
-	address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	check(bind(listener.get(), reinterpret_cast<const sockaddr *>(&address), sizeof(address)));
+	check(setsockopt(listener.get(), IPPROTO_TCP, TCP_NODELAY, &enable, sizeof(enable)));
+	bind_endpoint(listener.get(), port, config, false);
 	check(listen(listener.get(), 2));
 	watch(ep, listener.get());
 }
@@ -44,7 +43,7 @@ template<class SessionType>
 void Endpoint<SessionType>::flush(bool resumed)
 {
 	auto &c = *client;
-	const auto n = send(c.socket.get(), c.output.data() + c.sent, c.output.size() - c.sent, MSG_NOSIGNAL);
+	const auto n = send(c.socket.get(), c.output.data() + c.sent, c.pending - c.sent, MSG_NOSIGNAL);
 	if (!n || (n < 0 && !retry())) {
 		close();
 		return;
@@ -52,10 +51,10 @@ void Endpoint<SessionType>::flush(bool resumed)
 	if (n > 0) {
 		c.sent += static_cast<std::size_t>(n);
 	}
-	if (c.sent < c.output.size()) {
+	if (c.sent < c.pending) {
 		watch(ep, c.socket.get(), true, true);
 	} else {
-		c.output.clear();
+		c.pending = 0;
 		c.sent = 0;
 		if (resumed) {
 			watch(ep, c.socket.get(), true);
@@ -63,7 +62,7 @@ void Endpoint<SessionType>::flush(bool resumed)
 	}
 }
 
-/** @brief 每次就绪最多处理一帧。只读取当前帧，粘包留在内核中等待下一次通知。 */
+/** @brief 一次读入并顺序处理有限数量的帧，短写期间仅监听可写事件。 */
 template<class SessionType>
 template<class Handler>
 void Endpoint<SessionType>::cycle(const Runtime &rt, int ready, Handler handle)
@@ -71,6 +70,7 @@ void Endpoint<SessionType>::cycle(const Runtime &rt, int ready, Handler handle)
 	const auto now = rt.time_ms();
 	constexpr Millis timeout = 5000;
 	if (client && (!rt.awake() || now >= client->deadline)) {
+		timeouts += now >= client->deadline ? 1U : 0U;
 		close();
 		return;
 	}
@@ -91,39 +91,53 @@ void Endpoint<SessionType>::cycle(const Runtime &rt, int ready, Handler handle)
 		return;
 	}
 	auto &c = *client;
-	if (!c.output.empty()) {
+	if (c.pending) {
 		flush(true);
 		return;
 	}
-	auto receive = [&](std::size_t end) {
-		if (c.used == end) {
-			return true;
+	const auto room = std::min(batch * 8, c.input.size() - c.used);
+	const auto n = recv(ready, c.input.data() + c.used, room, 0);
+	if (n <= 0) {
+		if (!n || !retry()) {
+			close();
 		}
-		const auto n = recv(ready, c.input.data() + c.used, end - c.used, 0);
-		if (n <= 0) {
-			if (!n || !retry()) {
-				close();
-			}
-			return false;
-		}
-		c.used += static_cast<std::size_t>(n);
-		return c.used == end;
-	};
-	if (c.used < 8 && !receive(8)) {
 		return;
 	}
-	const auto size = bsw::read_be(bsw::View(c.input).subspan(4, 4));
-	if (size > c.input.size() - 8) {
-		close();
-		return;
+	c.used += static_cast<std::size_t>(n);
+	bsw::View input(c.input.data(), c.used);
+	std::size_t count = 0;
+	bool invalid = false;
+	while (input.size() >= 8) {
+		const auto size = bsw::read_be(input.subspan(4, 4));
+		if (size > c.input.size() - 8) {
+			++oversize;
+			invalid = true;
+			break;
+		}
+		const auto length = 8 + static_cast<std::size_t>(size);
+		if (input.size() < length) {
+			break;
+		}
+		bsw::Writer out(bsw::Buffer(c.output).subspan(c.pending, max_reply));
+		handle(c.session, out, input.first(length));
+		c.pending += out.data().size();
+		input = input.subspan(length);
+		++count;
 	}
-	if (receive(8 + static_cast<std::size_t>(size))) {
-		c.output = handle(c.session, bsw::View(c.input).first(c.used));
-		c.used = 0;
+	if (count) {
+		frames += count;
+		batches += count > 1 ? 1U : 0U;
 		c.deadline = now + timeout;
-		if (!c.output.empty()) {
-			flush(false);
+		c.used = input.size();
+		if (c.used) {
+			std::memmove(c.input.data(), input.data(), c.used);
 		}
+	}
+	if (c.pending) {
+		flush(false);
+	}
+	if (invalid) {
+		close();
 	}
 }
 
@@ -134,10 +148,13 @@ EthernetServer::EthernetServer(const EthernetConfig &config, const Storage &stat
 		if (!reload()) {
 			throw std::runtime_error("SecOC key unavailable");
 		}
-		someip.emplace(config.someip, poller);
+		someip.emplace(config.someip, poller, config);
+		if (config.sd) {
+			discovery.emplace(config, poller);
+		}
 	}
 	if (config.doip) {
-		doip.emplace(config.doip, poller);
+		doip.emplace(config.doip, poller, EthernetConfig{});
 	}
 }
 
@@ -163,14 +180,17 @@ bool EthernetServer::reload()
 
 void EthernetServer::cycle(const Runtime &rt, int ready)
 {
+	if (discovery) {
+		discovery->receive(ready, rt.awake());
+	}
 	if (someip) {
-		someip->cycle(rt, ready, [&](bsw::SomeIp &session, bsw::View frame) {
-			return session.request(frame, keys.current(), rt.snapshot(), stats);
+		someip->cycle(rt, ready, [&](bsw::SomeIp &session, bsw::Writer &out, bsw::View frame) {
+			session.request(out, frame, keys.current(), rt.snapshot(), stats);
 		});
 	}
 	if (doip) {
-		doip->cycle(rt, ready, [&](bsw::DoIP &session, bsw::View frame) {
-			return rt.diagnostic_ip(session, frame);
+		doip->cycle(rt, ready, [&](bsw::DoIP &session, bsw::Writer &out, bsw::View frame) {
+			rt.diagnostic_ip(session, out, frame);
 		});
 	}
 }
@@ -182,6 +202,16 @@ std::string EthernetServer::status() const
 	    << " served=" << stats.served << " invalid=" << stats.invalid << " auth=" << stats.auth
 	    << " replay=" << stats.replay << " crc=" << stats.crc << " repeat=" << stats.repeat
 	    << " sequence=" << stats.sequence << " gaps=" << stats.gaps;
+	row << " sd=" << bool(discovery) << " offers=" << (discovery ? discovery->offers : 0)
+	    << " sd_drops=" << (discovery ? discovery->drops : 0);
+	auto transport = [&](const auto &endpoint, const char *name) {
+		if (endpoint) {
+			row << " " << name << "_frames=" << endpoint->frames << " " << name << "_batches=" << endpoint->batches
+			    << " " << name << "_timeouts=" << endpoint->timeouts << " " << name << "_oversize=" << endpoint->oversize;
+		}
+	};
+	transport(someip, "someip");
+	transport(doip, "doip");
 	return row.str();
 }
 }

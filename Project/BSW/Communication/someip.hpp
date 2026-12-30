@@ -22,6 +22,7 @@ class SomeIp {
 	std::uint64_t freshness = 0;
 	std::uint8_t tx = 0;
 public:
-	Bytes request(View frame, const Key &key, const Snapshot &data, EthernetStats &stats);
+	static constexpr std::uint16_t service_id = 0x5100;
+	void request(Writer &out, View frame, const Key &key, const Snapshot &data, EthernetStats &stats);
 };
 }

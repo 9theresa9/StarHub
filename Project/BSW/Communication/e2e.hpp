@@ -8,6 +8,6 @@ class Profile5 {
 public:
 	enum class Result { ok, gap, crc, repeat, sequence };
 	Result check(View block, std::uint16_t id);
-	static Bytes protect(View payload, std::uint16_t id, std::uint8_t counter);
+	static void protect(Buffer block, std::uint16_t id, std::uint8_t counter);
 };
 }

@@ -116,6 +116,15 @@ class Native(unittest.TestCase):
             self.assertIn("E1000821", send(peer, "UDS 190201"))
         self.assertEqual(original, self.key.read_bytes())
 
+    def test_reactor_policy(self):
+        cpu = min(os.sched_getaffinity(0))
+        with service(NCU_CPU=str(cpu), include_process=True) as (peer, proc):
+            self.assertEqual(os.sched_getaffinity(proc.pid), {cpu})
+            self.assertIn(f"SCHED cpu={cpu} ", send(peer, "SCHED"))
+        run("", 1, NCU_CPU="0")
+        for invalid in [{"NCU_CPU": "1024"}, {"NCU_CPU": "-1"}, {"NCU_RR_PRIORITY": "100"}]:
+            run("", 1, NCU_BACKEND="service", **invalid)
+
     def test_watchdog_progress_and_recovery(self):
         path = str(self.folder / "notify")
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as observer:
@@ -135,6 +144,9 @@ class Native(unittest.TestCase):
                 health = send(peer, "HEALTH")
                 self.assertIn("overdue=0", health)
                 self.assertNotIn("misses=0", health)
+                sched = dict(v.split("=") for v in send(peer, "SCHED").split()[1:])
+                self.assertGreater(int(sched["skipped"]), 0)
+                self.assertGreater(int(sched["peak_us"]), 250000)
                 self.assertIn("E1000C20", send(peer, "UDS 190220"))
             self.assertEqual(observer.recv(100), b"STOPPING=1")
         run("", 1, NCU_BACKEND="service", WATCHDOG_USEC="100")

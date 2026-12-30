@@ -38,8 +38,6 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 	Fd ep(epoll_create1(EPOLL_CLOEXEC));
 	Fd signals(signalfd(-1, &mask, SFD_CLOEXEC | SFD_NONBLOCK));
 	Fd clock(timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK));
-	itimerspec period{{0, 50000000}, {0, 50000000}};
-	check(timerfd_settime(clock.get(), 0, &period, nullptr));
 	watch(ep.get(), clock.get());
 	watch(ep.get(), signals.get());
 	Supervisor supervisor;
@@ -71,6 +69,7 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 			return write_can(tx->get(), frame);
 		});
 	}
+	supervisor.configure(settings, clock.get());
 	if (settings.backend == Backend::vcan) {
 		std::cout << "VCAN READY" << std::endl;
 	} else {
@@ -129,7 +128,10 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 				}
 			} else if (fd == clock.get()) {
 				std::uint64_t ticks;
-				if (read(fd, &ticks, sizeof(ticks)) != sizeof(ticks) && errno != EAGAIN && errno != EINTR) {
+				const auto bytes = read(fd, &ticks, sizeof(ticks));
+				if (bytes == sizeof(ticks)) {
+					supervisor.sample(ticks);
+				} else if (bytes >= 0 || (errno != EAGAIN && errno != EINTR)) {
 					throw std::runtime_error("timer read failed");
 				}
 			} else if (tp && fd == tp->get()) {
@@ -157,21 +159,25 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 					disconnect();
 				} else {
 					reply = true;
-					if (n == 3 && std::string_view(buffer, 3) == "ETH") {
+					const auto input = n < 128 ? std::string_view(buffer, static_cast<std::size_t>(n)) : std::string_view{};
+					if (input == "SCHED") {
+						rt.output.push_back(supervisor.status());
+						accepted = true;
+					} else if (input == "ETH") {
 						rt.output.push_back(ethernet.status());
 						accepted = true;
-					} else if (n == 10 && std::string_view(buffer, 10) == "KEY RELOAD") {
+					} else if (input == "KEY RELOAD") {
 						accepted = ethernet.reload();
-					} else if (n == 4 && std::string_view(buffer, 4) == "CERT") {
+					} else if (input == "CERT") {
 						rt.output.push_back(cloud ? cloud->certificate_status() : "CERT state=DISABLED");
 						accepted = true;
-					} else if (n == 11 && std::string_view(buffer, 11) == "CERT RELOAD") {
+					} else if (input == "CERT RELOAD") {
 						accepted = cloud && cloud->reload();
-					} else if (n == 5 && std::string_view(buffer, 5) == "CLOUD") {
+					} else if (input == "CLOUD") {
 						rt.output.push_back(cloud ? cloud->status() : "CLOUD transport=disabled");
 						accepted = true;
 					} else {
-						accepted = n < 128 && command(rt, {buffer, static_cast<std::size_t>(n)}, true);
+						accepted = !input.empty() && command(rt, input, true);
 					}
 				}
 			}
