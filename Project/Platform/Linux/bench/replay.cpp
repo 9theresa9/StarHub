@@ -1,11 +1,14 @@
 #include "Platform/Linux/bench/replay.hpp"
 #include "Platform/Linux/bench/commands.hpp"
 #include "Platform/Linux/storage/checkpoint.hpp"
+#include <cerrno>
+#include <cstring>
 #include <iostream>
-#include <limits>
 #include <stdexcept>
+#include <unistd.h>
 
 namespace cp::host {
+/** @brief 仅跨块的行尾需要搬移。保持逐条提交，下一次阻塞读取前刷新整批响应。 */
 int replay(Runtime &rt, Storage &storage)
 {
 	rt.set_transmitter([&](const bsw::Frame &frame) {
@@ -13,36 +16,50 @@ int replay(Runtime &rt, Storage &storage)
 		return true;
 	});
 	int status = 0;
-	char line[128];
-	while (std::cin.getline(line, sizeof(line)) || std::cin.gcount()) {
-		const auto bytes = std::cin.gcount();
-		const bool too_long = std::cin.fail();
-		if (too_long) {
-			if (std::cin.bad()) {
-				return 1;
-			}
-			std::cin.clear();
-			std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-		}
-		// gcount 包括已读的换行符，文件末尾最后一行可能没有换行。
-		const auto size = static_cast<std::size_t>(bytes - (std::cin.eof() ? 0 : 1));
-		if (too_long || !command(rt, {line, size}, false)) {
+	bool discard = false;
+	auto submit = [&](std::string_view line) {
+		if (discard || !command(rt, line, false)) {
 			std::cerr << "Rejected input\n";
 			status = 2;
 		} else {
 			rt.dispatch();
 		}
+		discard = false;
 		storage.commit();
-		if (!rt.output.empty()) {
-			for (const auto &msg : rt.output) {
-				std::cout << msg << '\n';
+		for (const auto &msg : rt.output) {
+			std::cout << msg << '\n';
+		}
+		rt.output.clear();
+	};
+	char block[8192];
+	std::size_t used = 0;
+	for (;;) {
+		const auto n = read(STDIN_FILENO, block + used, sizeof(block) - used);
+		if (n < 0) {
+			if (errno == EINTR) {
+				continue;
 			}
-			rt.output.clear();
-			if (!std::cout.flush()) {
-				throw std::runtime_error("output unavailable");
-			}
+			return 1;
+		}
+		std::string_view rest(block, used + static_cast<std::size_t>(n));
+		for (auto end = rest.find('\n'); end != rest.npos; end = rest.find('\n')) {
+			submit(rest.substr(0, end));
+			rest.remove_prefix(end + 1);
+		}
+		if (!n && (discard || !rest.empty())) {
+			submit(rest);
+		}
+		if (!std::cout.flush()) {
+			throw std::runtime_error("output unavailable");
+		}
+		if (!n) {
+			return status;
+		}
+		discard = discard || rest.size() > 127;
+		used = discard ? 0 : rest.size();
+		if (used && rest.data() != block) {
+			std::memmove(block, rest.data(), used);
 		}
 	}
-	return std::cin.bad() ? 1 : status;
 }
 }

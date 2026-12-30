@@ -35,7 +35,8 @@ flowchart TB
     A["SocketCAN · vcan0"]
     Z["SocketCAN · vcan1"]
     F["文件系统"]
-    TCP["TCP 回环端点"]
+    TCP["TCP 端点 · DoIP 仅回环"]
+    UDP["UDP · SOME/IP-SD"]
     H["网络工作线程 · HTTPS / MQTTS"]
   end
   O --> S --> R
@@ -44,6 +45,7 @@ flowchart TB
   A --> C
   A -->|ISO-TP| D
   TCP <-->|DoIP| D
+  UDP -->|发布地址和端口| IP
   TCP <--> IP["SOME/IP · E2E / SecOC"] <--> R
   A -->|错误帧| SM[CanSM]
   Z -->|错误帧| SM

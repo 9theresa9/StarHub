@@ -7,7 +7,7 @@
 | 模式 | 启动命令 | 输入与时间 |
 |---|---|---|
 | 回放 | `./dist/tbox < tests/fixtures/tbox.in` | 每行一条命令，虚拟时间从零开始，TICK 推进 |
-| 常驻 | `NCU_BACKEND=service ./dist/tbox` | 仅本机 Unix 域套接字，timerfd 每 50 ms 唤醒，拒绝 TICK |
+| 常驻 | `NCU_BACKEND=service ./dist/tbox` | 默认使用本机 Unix 域控制套接字，timerfd 每 50 ms 唤醒，拒绝 TICK |
 | 虚拟 CAN | `NCU_BACKEND=vcan ./dist/tbox` | vcan0 收，vcan1 发，无控制端 |
 | 常驻并接虚拟 CAN | `NCU_VCAN=1 NCU_BACKEND=service ./dist/tbox` | 同时启用本地控制与虚拟 CAN，转发目标为 vcan1 |
 
@@ -15,7 +15,7 @@
 
 协议为 AF_UNIX SOCK_SEQPACKET，每个包一条文本命令，最长 127 字节，不带换行。单次只接受一个同 UID 客户端。每个请求以 OK 或 REJECTED 消息结束，期间可以收到 TX、LOGIN、HEARTBEAT、UPLOAD 等异步消息。示例客户端仅在提交请求时读取，观察心跳时应持续读取套接字。仅离线台架模式可以注入登录和 ACK，控制端断开时撤销模拟会话。启用[网络通信](cloud.md)后由云端提供回执，控制端断开不影响网络会话。SIGINT 或 SIGTERM 触发退出并打印统计。
 
-回放按行读取，最大 127 字节，忽略空行和 # 开头的注释。进程返回 0 表示正常结束，2 表示某行被拒绝，1 表示启动或运行错误。
+回放每轮最多读取 8192 字节，按行解析、逐条提交，下一次阻塞读取前刷新输出。单行最大 127 字节，忽略空行和 # 开头的注释。进程返回 0 表示正常结束，2 表示某行被拒绝，1 表示启动或运行错误。
 
 所有 NCU 环境变量均在进程启动时读取一次。云服务可重新读取相同路径的 TLS 文件。修改路径或后端后重新启动进程。升级镜像、签名和公钥的文件内容仍在每次 OTA READY 时重新读取。
 
@@ -42,6 +42,7 @@
 | `CLOUD` | 常驻服务查询传输协议及云回执计数 |
 | `LINK UP`、`LINK DOWN` | 模拟通信链路，逻辑休眠期间拒绝连接 |
 | `LOGIN_OK`、`ACK 1` | 登录成功，或确认指定的在途序号。旧 ACK、越序和重复 ACK 拒绝 |
+| `SCHED` | 当前事件线程 CPU、调度策略、优先级、最近及峰值唤醒延迟、合并节拍数。见[调度策略](supervision.md#调度策略) |
 | `ETH`、`KEY RELOAD` | service 查询[以太网台架](ethernet.md)状态或更换 SOME/IP 独立密钥 |
 | `STATUS`、`DTC`、`CLEAR` | 查看状态、故障位或清除已恢复的历史故障 |
 | `SELFTEST` | 检查静态路由及 FIFO 与会话不变量 |

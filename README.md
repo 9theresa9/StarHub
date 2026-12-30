@@ -1,6 +1,6 @@
 # Gateway Demo · Linux NCU
 
-Linux C++20 T-Box 与单向 CAN 网关。支持[车载以太网台架](docs/interfaces/ethernet.md)上的 SOME/IP 认证快照和 DoIP 只读诊断。应用服务、手写 RTE 和基础软件按 AUTOSAR Classic 职责分层。默认使用合成车型和离线回放。可选 [HTTPS 或 MQTT 双向 TLS 通信](docs/interfaces/cloud.md)，支持[证书到期监测与在线换证](docs/interfaces/cloud.md#在线换证)。
+Linux C++20 T-Box 与单向 CAN 网关。支持[车载以太网台架](docs/interfaces/ethernet.md)上的 VLAN、SOME/IP-SD、认证快照和 DoIP 只读诊断，附 linuxptp 同步观测配置。应用服务、手写 RTE 和基础软件按 AUTOSAR Classic 职责分层。默认使用合成车型和离线回放。可选 [HTTPS 或 MQTT 双向 TLS 通信](docs/interfaces/cloud.md)，支持[证书到期监测与在线换证](docs/interfaces/cloud.md#在线换证)。
 
 ## GitHub 编译与下载
 

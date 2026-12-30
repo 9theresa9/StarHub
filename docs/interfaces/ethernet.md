@@ -1,6 +1,6 @@
 # 车载以太网台架
 
-当前提供 SOME/IP 车辆快照与 DoIP 诊断两个独立 TCP 端点。两者仅在 service 模式显式开启，固定绑定 IPv4 回环地址。每个端点同时服务一个连接。使用隔离环境和合成数据，同机其他进程也能访问回环端口。DoIP 未部署身份认证，SOME/IP 的认证保护不提供保密性。
+当前提供 SOME/IP 车辆快照与 DoIP 诊断两个独立 TCP 端点。两者仅在 service 模式显式开启，默认绑定 IPv4 回环地址。SOME/IP 可单独绑定隔离的 VLAN 子接口。每个端点同时服务一个连接。使用隔离环境和合成数据，同机其他进程也能访问回环端口。DoIP 未部署身份认证，SOME/IP 的认证保护不提供保密性。
 
 ## 启动和观察
 
@@ -17,9 +17,9 @@ NCU_SECOC_KEY_FILE="$work/secoc.key" ./dist/tbox
 另开终端执行 `printf 'IGN 1\nCAN A 123#100E\nCAN A 126#5000\nETH\n' | python3 tools/bench.py`。第一个信号是 36.00 km/h，第二个是 80% SOC。完整客户端编码、收发和断言见[以太网集成测试](../../tests/integration/test_ethernet.py)。
 
 - 两端口可单独开启，取值 1024 至 65535，端口不能相同。SOME/IP 和密钥文件必须同时配置。
-- `ETH` 经同 UID 的控制套接字查询使能位、进程内密钥代次、成功快照数、格式错误、鉴别失败、重放以及 CRC 和序号统计。统计范围为 SOME/IP。
+- `ETH` 经同 UID 的控制套接字查询使能位、进程内密钥代次、成功快照数、格式错误、鉴别失败、重放以及 CRC 和序号统计。认证计数只覆盖 SOME/IP。每个 TCP 端点分别记录完整帧数、批处理次数、超时和超长断开数。
 - 热更新时在同一私有目录生成新文件，原子替换旧文件，再发送 `KEY RELOAD`。KeyM 校验文件所有者、组和其他用户权限、长度、非零值及与当前密钥和已加载 NvM 密钥的差异。成功后关闭旧 SOME/IP 连接，失败保留原密钥及连接。拒绝符号链接。文件内容没有密钥签发方认证，生产系统仍需受信任的密钥供应和吊销机制。
-- Linux 适配层通过 epoll 按就绪事件收发，每次最多处理一帧。单帧含头不超过 512 字节，超限关闭连接。写阻塞时暂停该连接读入。5 秒没有完整帧或进入逻辑休眠时释放连接。半帧无法延长超时。无以太网到实车 CAN 的注入入口。
+- Linux 适配层通过 epoll 按就绪事件收发，每连接固定预留 512 字节接收区和 4096 字节待发区。每轮最多读入 128 字节，加上前轮未完成的半帧，最多完成 16 帧。每份响应上限 256 字节。单帧含头不超过 512 字节，超限关闭连接。写阻塞时暂停该连接读入。5 秒没有完整帧或进入逻辑休眠时释放连接。半帧无法延长超时。无以太网到实车 CAN 的注入入口。
 
 ## SOME/IP 车辆快照
 
@@ -47,4 +47,18 @@ NCU_SECOC_KEY_FILE="$work/secoc.key" ./dist/tbox
 
 连接独享 Dcm 会话。支持 10、19、22、3E 的[诊断子集](diagnostics.md)，单次 UDS 请求 1 至 64 字节。即使 UDS 抑制正响应，传输确认仍独立发出。未开放诊断写入、刷写、UDP 车辆发现或外网监听。
 
-当前范围限于主机软件联调。尚缺 SOME/IP-SD、DoIP 完整连接管理、整车地址与 VLAN 规划、时间同步、车载 PHY、交换机和硬件在环验证，未完成 AUTOSAR 或 ISO 一致性认证。
+当前范围限于主机软件联调。尚缺事件订阅、DoIP 完整连接管理、量产网络配置、硬件时间戳与时钟校准、车载 PHY、交换机和硬件在环验证，未完成 AUTOSAR 或 ISO 一致性认证。
+
+## VLAN 和服务发现
+
+`NCU_SD_PORT=30490` 随 SOME/IP 开启 UDP 服务发现。缺省仅支持 127.0.0.1 单播查询。绑定 VLAN 需同时指定 `NCU_VLAN_IFACE=ncu0.42` 与 `NCU_VLAN_ID=42`，用台架已有的 Linux 802.1Q 子接口及其私网 IPv4 地址。进程会核对内核 VID（1 至 4094），接口不存在、无地址、权限不足、标签不符时启动失败。修改地址或重建接口后需重启服务。DoIP 始终只监听回环。
+
+在 VLAN 模式下，同接口还接收发往 239.192.0.1 的查询。按 [SOME/IP-SD 协议](https://www.autosar.org/fileadmin/standards/R24-11/FO/AUTOSAR_FO_PRS_SOMEIPServiceDiscoveryProtocol.pdf#page=48)实现单条 FindService，要求声明支持单播、服务号 5100、实例 1、版本 1.0。实例和版本支持全 1 通配。单播应答 OfferService 携带 3 秒 TTL 与 TCP IPv4 Endpoint Option。未实现周期性通告、订阅和多实例。发现报文不参与 SecOC，使用隔离网络、交换机访问控制和合适的组播策略。
+
+[Linux 适配层](../../Project/Platform/Linux/ethernet/server.cpp)向 BSW 提供只读请求视图和有界写入器。SOME/IP 直接写入应答区，P05 原位补头，SecOC 使用 [libsodium 分段接口](https://github.com/jedisct1/libsodium/blob/master/src/libsodium/include/sodium/crypto_auth_hmacsha512256.h)按顺序输入 ID、挑战值、正文。只在剩余半帧跨越批次时搬移输入。内核收发、Dcm 十六进制转换和遥测字符串仍有复制或分配。
+
+## gPTP 观测
+
+使用 [linuxptp 的 gPTP 配置说明](https://www.linuxptp.org/documentation/configs/gptp/)和[台架配置](../../config/linuxptp/gptp-bench.cfg)。时间报文走 VLAN 下层的 veth，使用 L2、P2P、transportSpecific 1 和软件时间戳。为虚拟接口强制开启 asCapable，实际硬件应恢复链路能力检测。[free_running](https://www.linuxptp.org/documentation/ptp4l/) 开启，测试还去掉了修改系统时钟的能力。应用超时始终使用单调时钟。
+
+[测试脚本](../../tools/test-ethernet.sh)在独立网络和挂载命名空间中启动两端 ptp4l。通过 [pmc 查询](../../tools/gptp-status.sh)观察端口角色、主时钟、Sync 接收时间和报文统计。可用 `tools/gptp-status.sh /run/ptp4lro` 查询已有的本机只读管理套接字。收到 Sync 只说明报文可达，不能据此确认时钟锁定或达到精度指标。

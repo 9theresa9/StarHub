@@ -1,5 +1,6 @@
 """Public host interface checks, synthetic data only."""
 import os
+import select
 from pathlib import Path
 import subprocess
 import sys
@@ -39,6 +40,25 @@ class TestReplay(unittest.TestCase):
         self.assertNotIn("STATUS ", replay("STATUS\x00garbage", 2))
         self.assertIn("TX B 123#0102", replay("\tCAN  A\t123#0102\r\n"))
         self.assertIn("UDS 62F18601", replay("UDS 22f186"))
+
+    def test_pipe_batches_and_partial_lines(self):
+        prefix = "#\n" * 4095
+        self.assertEqual(replay(prefix + "STATUS\nSTATUS").count("STATUS "), 2)
+        self.assertEqual(replay("x" * 20000 + "\nSTATUS\n", 2).count("STATUS "), 1)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("NCU_")}
+        with subprocess.Popen([BINARY], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, env=env, bufsize=0) as child:
+            try:
+                self.assertEqual(child.stdout.readline(), b"Gateway started. \n")
+                child.stdin.write(b"STATUS\nSTA")
+                self.assertTrue(select.select([child.stdout], [], [], 3)[0])
+                self.assertTrue(child.stdout.readline().startswith(b"STATUS "))
+                out, err = child.communicate(b"TUS", timeout=3)
+                self.assertTrue(out.startswith(b"STATUS "))
+                self.assertEqual((child.returncode, err), (0, b""))
+            finally:
+                if child.poll() is None:
+                    child.kill()
 
     def test_allow(self):
         out = replay(SPEED + "CAN A 125#FF00\n" + LOGIN + "ACK 1\nSTATUS")

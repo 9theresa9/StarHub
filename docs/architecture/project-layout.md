@@ -18,7 +18,7 @@ gateway-demo/
 │   │   └── ota_service/             升级条件与事务状态
 │   ├── RTE/                         类型、事件分发、调度与快照查询
 │   ├── BSW/
-│   │   ├── Communication/           CanIf、PduR、Com、CanSM、SOME/IP、E2E
+│   │   ├── Communication/           CanIf、PduR、Com、CanSM、SOME/IP、SD、E2E
 │   │   ├── Diagnostics/             Dcm、Dem、DoIP
 │   │   ├── Security/                KeyM、SecOC、Csm
 │   │   ├── Storage/                 NvM
@@ -28,6 +28,7 @@ gateway-demo/
 │   │   └── diagnostics/             故障源与 DTC 映射
 │   ├── Platform/Linux/              os、can、ipc、storage、gnss、bench、cloud、ethernet
 │   └── System/                      EcuM 启动与资源装配
+├── config/linuxptp/                 gPTP 台架配置
 ├── tests/                           architecture、unit、integration、fixtures
 ├── tools/                           Linux 台架工具
 ├── docs/                            architecture、interfaces、verification

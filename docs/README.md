@@ -13,7 +13,7 @@
 | 6 | [厂商资料与 CP 对照](architecture/industry-alignment.md) | 公开依据、代码落点和测试追溯 |
 | 7 | [运行监控与故障恢复](interfaces/supervision.md) | vcan、ISO-TP、看门狗、异步故障日志与中断恢复 |
 | 8 | [云通信与身份](interfaces/cloud.md) | 双向 TLS、HTTPS、MQTTS、设备绑定、在线换证、回执与补传 |
-| 9 | [车载以太网](interfaces/ethernet.md) | SOME/IP、E2E、SecOC、KeyM 和 DoIP |
+| 9 | [车载以太网](interfaces/ethernet.md) | VLAN、SOME/IP-SD、E2E、SecOC、KeyM、DoIP 与 gPTP |
 | 10 | [验证记录](verification/review.md) | 实际验证、模拟范围、量产缺口 |
 
 带读建议从 [main.cpp](../main.cpp) 和 [EcuM 入口](../Project/System/ecum.cpp) 开始，使用[样例](../tests/fixtures/tbox.in)跟踪一条 CAN 帧进入 [PduR](../Project/BSW/Communication/pdur.cpp)、[RTE 事件分发](../Project/RTE/events.cpp)、[Gateway](../Project/Application/gateway_service/gateway_service.cpp) 和 [Vehicle](../Project/Application/vehicle_service/vehicle_service.cpp)，再看 [Telematics](../Project/Application/platform_service/platform_service.cpp) 如何等待确认。
