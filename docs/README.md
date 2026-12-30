@@ -17,6 +17,7 @@
 | 10 | [整车 CAN 原始记录](interfaces/recorder.md) | 事件预录、分段、压缩、导出、远程下载和丢帧核对 |
 | 11 | [电源与蜂窝承载](interfaces/power-cellular.md) | ACC、保护、行程、虚拟模组、Linux 网络管理 |
 | 12 | [BLE 适配](interfaces/ble.md) | GATT 对端协议、BlueZ、外设电量和模拟设备 |
-| 13 | [验证记录](verification/review.md) | 实际验证、模拟范围、量产缺口 |
+| 13 | [下行业务](interfaces/commands.md) | 查询、上报参数、OTA、模拟寻车和命令进度恢复 |
+| 14 | [验证记录](verification/review.md) | 实际验证、模拟范围、量产缺口 |
 
 带读建议从 [main.cpp](../main.cpp) 和 [EcuM 入口](../Project/System/ecum.cpp) 开始，使用[样例](../tests/fixtures/tbox.in)跟踪一条 CAN 帧进入 [PduR](../Project/BSW/Communication/pdur.cpp)、[RTE 事件分发](../Project/RTE/events.cpp)、[Gateway](../Project/Application/gateway_service/gateway_service.cpp) 和 [Vehicle](../Project/Application/vehicle_service/vehicle_service.cpp)，再看 [Telematics](../Project/Application/platform_service/platform_service.cpp) 如何等待确认。

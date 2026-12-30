@@ -15,10 +15,11 @@ flowchart TB
     U["Upgrade · 升级事务"]
     SENSOR["PeripheralService · 外设电量"]
     NET["Network · 蜂窝承载"]
+    CMD["CommandService · 下行授权与校验"]
     T["Telematics · 会话与补传"]
   end
   R["RTE · 类型化端口与 runnable 调度"]
-  R --> G & V & E & U & T & NET & SENSOR
+  R --> G & V & E & U & T & NET & SENSOR & CMD
   G & V & E & T -->|事件与故障| R
   subgraph BSW["基础软件"]
     C["CanIf"] --> P["PduR"] --> M["Com"]
@@ -90,7 +91,7 @@ flowchart TB
 | 接收 CAN 帧 | CanIf 校验，PduR 按组转发，Com 按模式解码，RTE 将结果送给 Gateway，将允许采集的物理量送给 Vehicle |
 | 接收点火、定位、电源、IMU | 参数校验后投递到对应端口，状态变化触发事件 |
 | 50 ms 周期和每次就绪 | 复查信号年龄、行程、升级中止条件、电源模式、周期上报和登录重试 |
-| 点火有效 | 新建行程，每 10 s 生成周期快照，按有效车速区间计算行驶距离 |
+| 点火有效 | 新建行程，默认每 10 s 生成周期快照，间隔可通过[下行业务](../interfaces/commands.md)配置为 1 至 60 s，按有效车速区间计算行驶距离 |
 | 驻车满 30 s | 在 ACC、SOS 和升级均未占用时进入逻辑休眠，在途上传最多延长 5 秒。详见[电源管理](../interfaces/power-cellular.md) |
 | SOS | 独立锁存并唤醒。队列满仍保留当前进程的 SOS 状态 |
 | SIGINT、SIGTERM | 通过 signalfd 退出，提交待保存状态，打印统计并释放资源 |
@@ -103,4 +104,4 @@ flowchart TB
 
 ## 可替换项
 
-车型信号保存在 [Project/Config/vehicle_profile/generic.cpp](../../Project/Config/vehicle_profile/generic.cpp)。平台会话只依赖链路、登录确认和 ACK，不绑定上市市场或监管协议。离线模式由台架控制端提供这些事件。启用[统一通信接口](../interfaces/communication.md)后，通信线程发送已持久化的上报副本，事件循环处理回执并推进队列。本机控制端失去登录和 ACK 注入权限。生产部署仍需对接车厂协议并验证鉴权和数据隐私。新增车控动作前必须具备车厂授权、车辆状态约束、诊断与反馈契约。当前统一拒绝远控。
+车型信号保存在 [Project/Config/vehicle_profile/generic.cpp](../../Project/Config/vehicle_profile/generic.cpp)。平台会话只依赖链路、登录确认和 ACK，不绑定上市市场或监管协议。离线模式由台架控制端提供这些事件。启用[统一通信接口](../interfaces/communication.md)后，通信线程发送已持久化的上报副本，事件循环处理回执并推进队列。本机控制端失去登录和 ACK 注入权限。生产部署仍需对接车厂协议并验证鉴权和数据隐私。新增车控动作前必须具备车厂授权、车辆状态约束、诊断与反馈契约。[统一下行业务](../interfaces/commands.md)默认关闭，寻车仅修改台架模拟状态。

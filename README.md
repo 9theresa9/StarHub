@@ -35,6 +35,8 @@ NCU_BACKEND=service NCU_RECORD_DIR="$HOME/ncu-can" NCU_RECORD_FILES=0 ./dist/tbo
 
 启动时通过 `NCU_TRANSPORT=https`、`mqtts` 或 `ble` 选择通道。登录、心跳、上报、业务回执和补传共用一套逻辑。用 `COMM` 查看通信统计，`STATUS` 查看会话与队列。详见[统一接口与通道切换](docs/interfaces/communication.md)、[TLS 配置](docs/interfaces/cloud.md)及[BLE 对端约定](docs/interfaces/ble.md)。
 
+可选[统一下行业务](docs/interfaces/commands.md)支持查询、上报周期设置、OTA 状态机和台架模拟寻车。默认关闭。三种传输使用同一套命令与权限配置。
+
 ## BLE 传感器
 
 [BLE 接口](docs/interfaces/ble.md)支持通过 BlueZ 读取已配对设备的电量。以下回放无需蓝牙硬件。

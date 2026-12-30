@@ -58,6 +58,11 @@ Command CommandService::authorize(std::string_view text, Conditions state, const
 		}
 		return {Operation::report, value};
 	}
+	// 管理模式的升级必须有有效的零车速观测。仅独立台架允许省略车速输入。
+	if ((text == "OTA BEGIN" || text == "OTA READY") &&
+	    policy != CommandPolicy::bench && !vehicle.speed.has_value()) {
+		return {Operation::denied};
+	}
 	if (text == "OTA BEGIN") {
 		return {Operation::begin};
 	}

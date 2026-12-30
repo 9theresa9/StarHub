@@ -1,4 +1,5 @@
 """One NCU1 peer and the same delivery checks for every transport."""
+import queue
 import time
 
 from host import send
@@ -57,14 +58,15 @@ def check_delivery(peer, responder, transport):
 class Commands:
     """Return one command per poll. Store every result for cross-transport checks."""
     def __init__(self, *commands):
-        import queue
         self.pending = queue.Queue()
         self.results = queue.Queue()
+        self.uploads = queue.Queue()
         for command in commands:
             self.pending.put(command)
 
     def __call__(self, request):
-        import queue
+        if " UPLOAD " in request:
+            self.uploads.put(request)
         if " POLL " not in request:
             return reply(request)
         prefix, body = request.split(" POLL ", 1)

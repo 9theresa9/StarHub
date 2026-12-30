@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from host import run, send, service
-from session_contract import Commands, wait_for
+from session_contract import Commands, reply, wait_for
 from test_cloud import endpoint, provision
 
 
@@ -71,6 +71,30 @@ class Business(unittest.TestCase):
             script.expect("3 OK CONFIG report_ms=1500")
             script.expect("4 DENIED")
             self.assertIn("last=4 report_ms=1500", send(peer, "COMMANDS"))
+            send(peer, "IGN 1")
+            self.assertIn(" POWER ", script.uploads.get(timeout=3))
+            self.assertIn(" PERIODIC ", script.uploads.get(timeout=4))
+
+    def test_wrong_nonce_and_invalid_envelope(self):
+        messages = []
+
+        def malformed(request):
+            if " POLL " not in request:
+                return reply(request)
+            prefix, row = request.split(" POLL ")
+            messages.append(row)
+            if len(messages) == 1:
+                return prefix + " CMD 1 GET VEHICLE\n"
+            if len(messages) == 2:
+                return prefix + " CMD 1 SET REPORT_MS 3000" + "\x00"
+            if len(messages) == 3:
+                return prefix.split()[0] + " car01 stale CMD 1 GET CONFIG"
+            return prefix + " IDLE"
+
+        with self.check(malformed, "manage") as peer:
+            wait_for(peer, "rejected=3", "COMM")
+            self.assertEqual(messages[:3], ["0 NONE"] * 3)
+            self.assertIn("last=0 report_ms=10000", send(peer, "COMMANDS"))
 
     def test_safety_and_virtual_control(self):
         script = Commands("1 CONTROL FIND")
@@ -86,6 +110,18 @@ class Business(unittest.TestCase):
             wait_for(peer, "last=4", "COMMANDS")
             self.assertIn("report_ms=10000 virtual_find=0 denied=3", send(peer, "COMMANDS"))
 
+    def test_ota_requires_observed_stop(self):
+        script = Commands("1 OTA BEGIN")
+        with self.check(script, "manage") as peer:
+            script.expect("0 NONE")
+            script.expect("1 DENIED")
+            send(peer, "CAN A 123#0000")
+            script.pending.put("2 OTA BEGIN")
+            script.pending.put("3 OTA CANCEL")
+            script.expect("1 DENIED")
+            script.expect("2 OK OTA state=1")
+            script.expect("3 OK OTA state=0")
+
     def test_signed_ota(self):
         def openssl(*args):
             return subprocess.check_output(["openssl", *args], cwd=self.root, timeout=5)
@@ -98,7 +134,7 @@ class Business(unittest.TestCase):
         self.options.update(NCU_IMAGE=str(image), NCU_SIGNATURE=str(self.root / "sig"),
                             NCU_OTA_PUBKEY=str(self.root / "pub"))
         script = Commands("1 OTA BEGIN", "2 OTA READY", "3 OTA OK", "4 OTA CANCEL")
-        with self.check(script, "manage") as peer:
+        with self.check(script, "bench") as peer:
             script.expect("0 NONE")
             script.expect("1 OK OTA state=1")
             script.expect("2 OK OTA state=2")

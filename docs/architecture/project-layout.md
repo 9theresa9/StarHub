@@ -11,6 +11,7 @@ gateway-demo/
 ├── Project/
 │   ├── CMakeLists.txt              六个分层静态库
 │   ├── Application/                 应用软件 ASW
+│   │   ├── command_service/         下行命令解析、授权和台架模拟状态
 │   │   ├── gateway_service/         帧处理结果、统计与转发故障
 │   │   ├── vehicle_service/         车辆状态、行程、运动、定位与围栏
 │   │   ├── peripheral_service/      外设观测、电量与有效期

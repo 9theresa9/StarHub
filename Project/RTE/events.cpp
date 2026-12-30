@@ -79,7 +79,7 @@ void Runtime::ignition(bool active)
 	if (power.ignition(active, now)) {
 		if (active) {
 			vehicle.start_trip(now);
-			next_report = now + 10000;
+			next_report = now + memory.report_ms;
 		}
 		publish(active ? Event::power : Event::trip_end);
 	}

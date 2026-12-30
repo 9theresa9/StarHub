@@ -358,6 +358,10 @@ class Native(unittest.TestCase):
         self.assertTrue(self.data.read_bytes()[36:].startswith(b"DM1 "))
         event = f"{0xE10004} 1 42 0 12000 -1 -1\n".encode()
         invalid_records = [b"DM1 3000\n0\n", b"DM1 2\nx\n0\n", b"DM1 0\n"]
+        invalid_records.extend([b"CMD1 0 10000 NONE\nDM1 0\n0\n",
+                                b"CMD1 1 999 INVALID\nDM1 0\n0\n",
+                                b"CMD1 1 10000 OK\x00BAD\nDM1 0\n0\n",
+                                b"CMD1 1 10000 OK\n0\n"])
         for events in [event * 2, event.replace(b" 1 ", b" 256 ")]:
             invalid_records.append(f"DM1 {len(events)}\n".encode() + events + b"0\n")
         for record in invalid_records:

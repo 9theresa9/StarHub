@@ -1,6 +1,6 @@
 # T-Box 统一通信接口
 
-一个进程维护一个业务会话和一条待确认队列。通过 `NCU_TRANSPORT` 在启动时选择通道。应用服务和 RTE 无需知道底层使用的协议。所有通道只接收本次请求的业务回执，禁止通过回执执行车控、诊断写入或升级。
+一个进程维护一个业务会话和一条待确认队列。通过 `NCU_TRANSPORT` 在启动时选择通道。应用服务和 RTE 无需知道底层使用的协议。默认仅接收本次请求的业务回执。显式配置后，可通过独立 POLL 请求启用[统一下行业务](commands.md)。普通回执不能携带命令。
 
 | 选择 | 传输和对端身份 | 需要蜂窝管理器就绪 |
 |---|---|---|
@@ -21,7 +21,7 @@ flowchart LR
     T <--> B["BLE GATT"]
 ```
 
-[Telematics](../../Project/Application/platform_service/platform_service.cpp)持有会话状态、在途序号和重试计时。[RTE](../../Project/RTE/runtime.hpp)提供 `take_request()`，登录、心跳、上报均使用 `SessionRequest`。[SessionClient](../../Project/Platform/Linux/communication/client.cpp)统一编码请求和预期应答，通过一个 [Transport::exchange](../../Project/Platform/Linux/communication/transport.hpp) 交换消息。传输实现只操作链路，调用 `Exchange::matches` 检查回执，返回 accepted、rejected 或 failed。只有事件循环可以推进业务会话及队列。
+[Telematics](../../Project/Application/platform_service/platform_service.cpp)持有会话状态、在途序号和重试计时。[RTE](../../Project/RTE/runtime.hpp)提供 `take_request()`，登录、心跳、上报和轮询均使用 `SessionRequest`。[SessionClient](../../Project/Platform/Linux/communication/client.cpp)统一编码请求和预期应答，通过一个 [Transport::exchange](../../Project/Platform/Linux/communication/transport.hpp) 交换消息。传输实现只操作链路，调用 `Exchange::matches` 检查回执，返回 accepted、rejected 或 failed。只有事件循环可以推进业务会话及队列。
 
 增加业务消息时统一修改消息类型、业务状态机、公共编解码及测试。增加通信方式时实现 Transport 和相应设备配置，不复制登录、ACK、队列和重试逻辑。外设电量是独立的传感器输入，`PERIPHERAL` 查询该值，`COMM` 查询统一通信状态。
 
@@ -41,6 +41,8 @@ flowchart LR
 | `NCU1 car01 id LOGIN` | `NCU1 car01 id LOGIN_OK` |
 | `NCU1 car01 id HEARTBEAT` | `NCU1 car01 id PONG` |
 | `NCU1 car01 id UPLOAD seq retry record` | `NCU1 car01 id ACK seq` |
+
+可选 `POLL` 和 `CMD` 的格式、权限、错误反馈及持久化规则见[命令表](commands.md)。
 
 ## 运行与异常处理
 
