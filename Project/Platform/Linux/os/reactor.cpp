@@ -38,6 +38,9 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 	sigemptyset(&mask);
 	sigaddset(&mask, SIGINT);
 	sigaddset(&mask, SIGTERM);
+	if (settings.cloud) {
+		sigaddset(&mask, SIGHUP);
+	}
 	check(sigprocmask(SIG_BLOCK, &mask, nullptr));
 	Fd ep(epoll_create1(EPOLL_CLOEXEC));
 	Fd signals(signalfd(-1, &mask, SFD_CLOEXEC | SFD_NONBLOCK));
@@ -113,11 +116,23 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 			}
 			bool reply = false, accepted = false;
 			if (fd == signals.get()) {
-				storage.commit();
-				supervisor.stopping();
-				rt.status();
-				std::cout << rt.output.back() << std::endl;
-				return 0;
+				signalfd_siginfo info{};
+				const auto bytes = read(fd, &info, sizeof(info));
+				if (bytes < 0 && (errno == EAGAIN || errno == EINTR)) {
+					continue;
+				}
+				if (bytes != sizeof(info)) {
+					throw std::runtime_error("signal read failed");
+				}
+				if (info.ssi_signo == SIGHUP && cloud) {
+					cloud->reload();
+				} else {
+					storage.commit();
+					supervisor.stopping();
+					rt.status();
+					std::cout << rt.output.back() << std::endl;
+					return 0;
+				}
 			} else if (fd == clock.get()) {
 				std::uint64_t ticks;
 				if (read(fd, &ticks, sizeof(ticks)) != sizeof(ticks) && errno != EAGAIN && errno != EINTR) {
@@ -148,7 +163,12 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 					disconnect();
 				} else {
 					reply = true;
-					if (n == 5 && std::string_view(buffer, 5) == "CLOUD") {
+					if (n == 4 && std::string_view(buffer, 4) == "CERT") {
+						rt.output.push_back(cloud ? cloud->certificate_status() : "CERT state=DISABLED");
+						accepted = true;
+					} else if (n == 11 && std::string_view(buffer, 11) == "CERT RELOAD") {
+						accepted = cloud && cloud->reload();
+					} else if (n == 5 && std::string_view(buffer, 5) == "CLOUD") {
 						rt.output.push_back(cloud ? cloud->status() : "CLOUD transport=disabled");
 						accepted = true;
 					} else {

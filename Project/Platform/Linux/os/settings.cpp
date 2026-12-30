@@ -27,7 +27,7 @@ static std::optional<CloudConfig> cloud_config(const Settings &settings)
 	const auto mode = environment("NCU_CLOUD");
 	if (!mode) {
 		for (const auto *name : {"NCU_CLOUD_HOST", "NCU_CLOUD_PORT", "NCU_DEVICE_ID",
-					  "NCU_TLS_CA", "NCU_TLS_CERT", "NCU_TLS_KEY", "NCU_CLOUD_LOCATION"}) {
+					  "NCU_TLS_CA", "NCU_TLS_CERT", "NCU_TLS_KEY", "NCU_CLOUD_LOCATION", "NCU_TLS_RELOAD_SEC"}) {
 			if (environment(name)) {
 				throw std::invalid_argument("partial cloud configuration");
 			}
@@ -52,7 +52,14 @@ static std::optional<CloudConfig> cloud_config(const Settings &settings)
 	    (location != "0" && location != "1")) {
 		throw std::invalid_argument("invalid cloud configuration");
 	}
-	validate_credentials(cfg);
+	if (auto interval = environment("NCU_TLS_RELOAD_SEC")) {
+		const auto last = interval->data() + interval->size();
+		const auto parsed = std::from_chars(interval->data(), last, cfg.reload_seconds);
+		if (parsed.ec != std::errc{} || parsed.ptr != last || cfg.reload_seconds > 60 ||
+		    (cfg.reload_seconds != 0 && cfg.reload_seconds < 5)) {
+			throw std::invalid_argument("invalid TLS reload interval");
+		}
+	}
 	return cfg;
 }
 

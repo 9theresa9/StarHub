@@ -9,7 +9,6 @@ struct CloudConfig {
 	int port;
 	std::string device, ca, certificate, private_key;
 	bool location;
+	unsigned reload_seconds = 60;
 };
-
-void validate_credentials(const CloudConfig &config);
 }

@@ -12,7 +12,7 @@
 | 5 | [诊断与故障回放](interfaces/diagnostics.md) | 分组转发、DTC 状态、计数和冻结帧 |
 | 6 | [厂商资料与 CP 对照](architecture/industry-alignment.md) | 公开依据、代码落点和测试追溯 |
 | 7 | [运行监控与故障恢复](interfaces/supervision.md) | vcan、ISO-TP、看门狗、异步故障日志与中断恢复 |
-| 8 | [云通信与身份](interfaces/cloud.md) | 双向 TLS、HTTPS、MQTTS、设备绑定、回执与补传 |
+| 8 | [云通信与身份](interfaces/cloud.md) | 双向 TLS、HTTPS、MQTTS、设备绑定、在线换证、回执与补传 |
 | 9 | [验证记录](verification/review.md) | 实际验证、模拟范围、量产缺口 |
 | 附录 | [早期开源调研](architecture/ncu-cp.md) | 历史方案对比，仅供选型参考 |
 
