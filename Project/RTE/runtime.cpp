@@ -90,6 +90,15 @@ void Runtime::dispatch()
 		request_out.reset();
 		cloud.link(false, now);
 	}
+	if (network.enabled) {
+		network.run(now, awake());
+		if (!network.connected) {
+			cloud.link(false, now);
+			request_out.reset();
+		} else if (!cloud_enabled) {
+			cloud.link(true, now);
+		}
+	}
 	if (power.mode == Mode::driving && now >= next_report) {
 		publish(Event::periodic);
 		next_report = now + 10000;

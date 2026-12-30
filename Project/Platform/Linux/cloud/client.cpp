@@ -190,7 +190,7 @@ void CloudClient::offline(Runtime &rt)
 
 void CloudClient::update(Runtime &rt)
 {
-	if (!rt.awake()) {
+	if (!rt.network_ready()) {
 		if (!asleep) {
 			reset();
 			asleep = true;
@@ -238,7 +238,7 @@ void CloudClient::update(Runtime &rt)
 void CloudClient::flush(Runtime &rt)
 {
 	auto request = rt.take_request();
-	if (!request || !rt.awake() || blocked || (candidate && request->kind != CloudKind::login)) {
+	if (!request || !rt.network_ready() || blocked || (candidate && request->kind != CloudKind::login)) {
 		return;
 	}
 	if (!jobs.push({Action::send, epoch.load(), candidate ? candidate : active, std::move(request)})) {

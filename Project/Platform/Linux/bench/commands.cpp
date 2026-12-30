@@ -108,6 +108,16 @@ bool command(Runtime &rt, std::string_view line, bool live)
 		}
 		return rt.query(cmd);
 	}
+	if (cmd == "CELL" && n <= 2) {
+		int quality = -1;
+		if (n == 2 && (!number(args[1], quality) || quality < 0)) {
+			return false;
+		}
+		return rt.simulate_radio(arg, quality);
+	}
+	if (rt.uses_modem() && cmd == "LINK") {
+		return false;
+	}
 	if (!live && n == 2 && cmd == "BUS" && (arg == "A" || arg == "B") &&
 	    (args[1] == "OFF" || args[1] == "RESTARTED")) {
 		rt.bus_event(arg.front(), args[1] == "OFF" ? bsw::BusEvent::off : bsw::BusEvent::restarted);

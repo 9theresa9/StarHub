@@ -58,6 +58,12 @@ bool Runtime::query(std::string_view name)
 	} else if (name == "RECORDER") {
 		output.push_back(record_status ? record_status() : "RECORDER disabled");
 		return true;
+	} else if (name == "CELL") {
+		const auto access = network.radio.access;
+		row << "CELL state=" << network.state() << " rat="
+		    << (access == Access::nr ? "5G" : access == Access::lte ? "4G" : "NONE")
+		    << " quality=" << network.radio.signal << " attempts=" << network.attempts
+		    << " failures=" << network.failures << " retry_at=" << network.retry_at();
 	} else if (name == "POWER") {
 		row << "POWER mode=" << int(power.mode) << " acc=" << power.accessory
 		    << " protected=" << power.protected_supply << " source=" << power.source

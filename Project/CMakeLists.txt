@@ -25,6 +25,7 @@ target_link_libraries(ncu_bsw PUBLIC ncu_options PRIVATE ncu_config "${SODIUM_LI
 add_library(ncu_application STATIC
     Application/ecall_service/ecall_service.cpp
     Application/gateway_service/gateway_service.cpp
+    Application/network_service/network_service.cpp
     Application/ota_service/ota_service.cpp
     Application/platform_service/platform_service.cpp
     Application/vehicle_service/vehicle_geofence.cpp
@@ -47,6 +48,7 @@ add_library(ncu_linux STATIC
     Platform/Linux/ethernet/server.cpp
     Platform/Linux/ethernet/network.cpp
     Platform/Linux/ipc/controller.cpp
+    Platform/Linux/modem/manager.cpp
     Platform/Linux/os/fd.cpp
     Platform/Linux/os/fault_log.cpp
     Platform/Linux/os/reactor.cpp

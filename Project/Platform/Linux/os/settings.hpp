@@ -26,7 +26,13 @@ struct RecorderConfig {
 	unsigned files;
 };
 
+struct ModemConfig {
+	std::string interface, uuid;
+};
+
 struct Settings {
+	bool virtual_modem = false;
+	std::optional<ModemConfig> modem;
 	std::optional<RecorderConfig> recorder;
 	EthernetConfig ethernet;
 	std::optional<unsigned> cpu, rr_priority;

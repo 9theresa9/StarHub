@@ -23,6 +23,9 @@ int run()
 		}
 		return settings.backend == host::Backend::replay;
 	});
+	if (settings.virtual_modem || settings.modem) {
+		runtime.enable_modem(settings.virtual_modem);
+	}
 	if (settings.signals) {
 		runtime.load_signals(host::load_file(settings.signals->c_str(), 2 * 1024 * 1024));
 	}

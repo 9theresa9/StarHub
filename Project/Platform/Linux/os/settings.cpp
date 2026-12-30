@@ -121,6 +121,23 @@ Settings read_settings()
 	if (auto name = environment("NCU_SOCKET")) {
 		settings.socket_name = *name;
 	}
+	const auto modem = environment("NCU_MODEM");
+	const auto interface = environment("NCU_MODEM_IFACE");
+	const auto uuid = environment("NCU_MODEM_UUID");
+	if (modem == "networkmanager" && settings.backend == Backend::service && interface && uuid &&
+	    identifier(*interface, false) && interface->size() < 16 && uuid->size() == 36) {
+		for (std::size_t i = 0; i < uuid->size(); ++i) {
+			const bool dash = i == 8 || i == 13 || i == 18 || i == 23;
+			if (dash ? (*uuid)[i] != '-' : std::string_view("0123456789abcdef").find((*uuid)[i]) == std::string_view::npos) {
+				throw std::invalid_argument("invalid modem profile UUID");
+			}
+		}
+		settings.modem = ModemConfig{*interface, *uuid};
+	} else if (modem == "virtual" && !interface && !uuid && settings.backend != Backend::vcan) {
+		settings.virtual_modem = true;
+	} else if (modem || interface || uuid) {
+		throw std::invalid_argument("invalid modem configuration");
+	}
 	const auto directory = environment("NCU_RECORD_DIR");
 	const auto kib = number_option("NCU_RECORD_KIB", 4, 1048576);
 	const auto copies = number_option("NCU_RECORD_FILES", 2, 64);

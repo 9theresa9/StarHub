@@ -1,5 +1,6 @@
 #pragma once
 #include "RTE/ports.hpp"
+#include "Application/network_service/network_service.hpp"
 #include "BSW/Communication/someip.hpp"
 #include "BSW/Diagnostics/doip.hpp"
 #include "Application/gateway_service/gateway_service.hpp"
@@ -34,6 +35,7 @@ struct CloudRequest {
 class Runtime final : public Outputs {
 	std::function<bool()> verify_image;
 	asw::Gateway gateway;
+	asw::Network network;
 	asw::Vehicle vehicle;
 	asw::Emergency emergency;
 	asw::Upgrade upgrade;
@@ -91,6 +93,13 @@ public:
 	void enable_cloud() { cloud_enabled = true; }
 	bool uses_cloud() const { return cloud_enabled; }
 	std::optional<CloudRequest> take_request();
+	void enable_modem(bool simulated);
+	bool uses_modem() const { return network.enabled; }
+	bool network_ready() const { return awake() && (!network.enabled || network.connected); }
+	unsigned dial_attempts() const { return network.attempts; }
+	bool dialing() const { return network.dial_requested(); }
+	void radio(Radio report) { network.observe(report, now); }
+	bool simulate_radio(std::string_view action, int signal);
 	bool link(bool up);
 	bool login();
 	bool ack(std::uint64_t seq);

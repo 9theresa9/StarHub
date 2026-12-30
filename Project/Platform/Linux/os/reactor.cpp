@@ -1,4 +1,5 @@
 #include "Platform/Linux/os/reactor.hpp"
+#include "Platform/Linux/modem/manager.hpp"
 #include "Platform/Linux/recorder/recorder.hpp"
 #include "Platform/Linux/ethernet/server.hpp"
 #include "Platform/Linux/os/fd.hpp"
@@ -44,6 +45,10 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 	Supervisor supervisor;
 	auto recorder = Recorder::attach(rt, settings);
 	EthernetServer ethernet(settings.ethernet, storage, ep.get());
+	std::optional<Manager> modem;
+	if (settings.modem) {
+		modem.emplace(*settings.modem);
+	}
 	std::optional<CloudClient> cloud;
 	if (settings.cloud) {
 		rt.enable_cloud();
@@ -190,6 +195,10 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 						accepted = !input.empty() && command(rt, input, true);
 					}
 				}
+			}
+			if (modem) {
+				modem->update(rt);
+				rt.dispatch();
 			}
 			if (cloud) {
 				cloud->update(rt);

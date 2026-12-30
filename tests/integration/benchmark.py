@@ -57,6 +57,8 @@ def compare(workload):
             results.append(output)
         assert results[0] == results[1], workload.__name__
     old, new = [statistics.median(samples[p]) for p in programs]
+    if new < old * 0.8:
+        print(f"::warning::{workload.__name__} throughput below 80% of parent", file=sys.stderr)
     print(f"{workload.__name__} | {old:.1f} | {new:.1f} | {new / old:.2f}x", flush=True)
 
 

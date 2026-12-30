@@ -144,9 +144,42 @@ void Runtime::sos(bool active)
 	}
 }
 
+void Runtime::enable_modem(bool simulated)
+{
+	network.enabled = true;
+	network.simulated = simulated;
+}
+
+bool Runtime::simulate_radio(std::string_view action, int signal)
+{
+	if (!network.simulated || !awake()) {
+		return false;
+	}
+	auto state = network.radio;
+	if (signal >= 0) {
+		if (signal > 100 || (action != "LTE" && action != "NR")) {
+			return false;
+		}
+		state.access = action == "LTE" ? Access::lte : Access::nr;
+		state.signal = signal;
+	} else if (action == "UP" && network.dial_requested()) {
+		state.bearer = true;
+	} else if (action == "DOWN" && network.connected) {
+		state.bearer = false;
+	} else if (action == "FAIL" && network.dial_requested()) {
+		state.failed = true;
+	} else if (action == "NO_SIM" || action == "LOCKED" || action == "SEARCH") {
+		state = {action == "NO_SIM" ? Access::absent : action == "LOCKED" ? Access::locked : Access::searching};
+	} else {
+		return false;
+	}
+	radio(state);
+	return true;
+}
+
 bool Runtime::link(bool up)
 {
-	if (up && power.mode == Mode::sleep) {
+	if (up && !network_ready()) {
 		return false;
 	}
 	cloud.link(up, now);

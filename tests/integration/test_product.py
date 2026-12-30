@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from host import run
+from host import run, send, service
 
 fixtures = Path(__file__).resolve().parents[1] / "fixtures"
 profile = fixtures / "passenger.signals"
@@ -40,6 +40,31 @@ class Product(unittest.TestCase):
             target.symlink_to(profile)
             run("", 1, **options)
             run("", 1, NCU_RECORD_FILES="2")
+
+    def test_mobile_session_and_retry(self):
+        script = ("CELL NO_SIM\nCELL\nCELL LOCKED\nCELL\nCELL SEARCH\nCELL\n"
+                  "CELL LTE 10\nCELL\nCELL LTE 24\nCELL\nCELL LTE 25\nCELL\n"
+                  "CELL FAIL\nTICK 999\nCELL\nTICK 1\nCELL UP\nLOGIN_OK\n"
+                  "CAN A 123#0102\nCELL NR 10\nCELL\nCELL DOWN\nCELL NR 45\n"
+                  "TICK 1000\nCELL UP\nLOGIN_OK\nACK 1\nCELL\nSTATUS\nTICK 30000\nCELL\n")
+        out = run(script, NCU_MODEM="virtual")
+        for state in ("NO_SIM", "LOCKED", "SEARCHING", "DIALING", "BACKOFF", "SLEEP"):
+            self.assertIn("state=" + state, out)
+        self.assertEqual(out.count("state=WEAK"), 2)
+        self.assertIn("state=DEGRADED rat=5G", out)
+        self.assertIn("state=ONLINE rat=5G quality=45 attempts=3 failures=2", out)
+        self.assertEqual(out.count("UPLOAD seq=1 "), 2)
+        self.assertIn("depth=0", out)
+        run("LINK UP\n", 2, NCU_MODEM="virtual")
+        run("CELL UP\n", 2)
+        run("", 1, NCU_MODEM="networkmanager")
+
+    def test_missing_modem_does_not_block_controller(self):
+        with service(NCU_MODEM="networkmanager", NCU_MODEM_IFACE="testmissing0",
+                     NCU_MODEM_UUID="12345678-1234-1234-1234-123456789abc") as peer:
+            self.assertIn("state=UNAVAILABLE", send(peer, "CELL"))
+            send(peer, "CELL LTE 70", "REJECTED")
+            self.assertIn("SELFTEST PASS", send(peer, "SELFTEST"))
 
     def test_matrix(self):
         out = run("SIGNAL Motion.Speed\nCAN A 321#100EFFF6\nSIGNAL Motion.Temperature\n"

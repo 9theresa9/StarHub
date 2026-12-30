@@ -5,6 +5,12 @@
 
 namespace cp {
 using Millis = std::uint64_t;
+enum class Access { offline, absent, locked, searching, occupied, lte, nr };
+struct Radio {
+	Access access = Access::offline;
+	int signal = -1;
+	bool bearer = false, failed = false;
+};
 enum class Mode { parked, driving, sleep };
 enum class Session { offline, login, online };
 enum class Update { idle, downloading, trial };
