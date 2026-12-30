@@ -8,7 +8,6 @@
 gateway-demo/
 ├── main.cpp
 ├── CMakeLists.txt                  可执行程序、编译选项、CTest
-├── Makefile                        兼容开发命令
 ├── Project/
 │   ├── CMakeLists.txt              六个分层静态库
 │   ├── Application/                 应用软件 ASW
@@ -19,15 +18,15 @@ gateway-demo/
 │   │   └── ota_service/             升级条件与事务状态
 │   ├── RTE/                         类型、事件分发、调度与快照查询
 │   ├── BSW/
-│   │   ├── Communication/           CanIf、PduR、Com、CanSM
-│   │   ├── Diagnostics/             Dcm、Dem
-│   │   ├── Security/                Csm
+│   │   ├── Communication/           CanIf、PduR、Com、CanSM、SOME/IP、E2E
+│   │   ├── Diagnostics/             Dcm、Dem、DoIP
+│   │   ├── Security/                KeyM、SecOC、Csm
 │   │   ├── Storage/                 NvM
 │   │   └── System/                  BswM、WdgM、故障变化日志
 │   ├── Config/
 │   │   ├── vehicle_profile/         通用车型矩阵与路由组
 │   │   └── diagnostics/             故障源与 DTC 映射
-│   ├── Platform/Linux/              os、can、ipc、storage、gnss、bench、cloud
+│   ├── Platform/Linux/              os、can、ipc、storage、gnss、bench、cloud、ethernet
 │   └── System/                      EcuM 启动与资源装配
 ├── tests/                           architecture、unit、integration、fixtures
 ├── tools/                           Linux 台架工具

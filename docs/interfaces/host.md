@@ -42,6 +42,7 @@
 | `CLOUD` | 常驻服务查询传输协议及云回执计数 |
 | `LINK UP`、`LINK DOWN` | 模拟通信链路，逻辑休眠期间拒绝连接 |
 | `LOGIN_OK`、`ACK 1` | 登录成功，或确认指定的在途序号。旧 ACK、越序和重复 ACK 拒绝 |
+| `ETH`、`KEY RELOAD` | service 查询[以太网台架](ethernet.md)状态或更换 SOME/IP 独立密钥 |
 | `STATUS`、`DTC`、`CLEAR` | 查看状态、故障位或清除已恢复的历史故障 |
 | `SELFTEST` | 检查静态路由及 FIFO 与会话不变量 |
 | `DID F189`、`UDS 22F189` | 兼容版本或十六进制 PDU。支持 3E00、22F189、22F1A0、22F1A1，后两项读取当前与历史故障 |

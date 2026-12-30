@@ -35,6 +35,7 @@ flowchart TB
     A["SocketCAN · vcan0"]
     Z["SocketCAN · vcan1"]
     F["文件系统"]
+    TCP["TCP 回环端点"]
     H["网络工作线程 · HTTPS / MQTTS"]
   end
   O --> S --> R
@@ -42,6 +43,8 @@ flowchart TB
   I --> R
   A --> C
   A -->|ISO-TP| D
+  TCP <-->|DoIP| D
+  TCP <--> IP["SOME/IP · E2E / SecOC"] <--> R
   A -->|错误帧| SM[CanSM]
   Z -->|错误帧| SM
   SM --> R
@@ -55,9 +58,10 @@ flowchart TB
 - [RTE 端口](../../Project/RTE/ports.hpp) 定义信号、定位、加速度、运行条件、事件和故障。应用通过 `Outputs` 发布事件和报告故障。[Runtime](../../Project/RTE/runtime.cpp) 负责连接组件、构造事件快照、确定调度次序和调用服务。
 - [通信 BSW](../../Project/BSW/Communication/com.hpp) 负责接收过滤、静态路由、信号解码。PduR 对允许转发的匹配帧请求一次发送。关闭转发组或发送失败时仍可采集，逻辑休眠时同时禁用转发和采集。上行 ACK 超时只影响遥测记录。
 - [服务 BSW](../../Project/BSW) 分别管理工作模式、故障、诊断、队列和序号。[Csm](../../Project/BSW/Security/csm.cpp) 调用系统 libsodium。密钥路径和文件描述符只在 Linux 侧出现。
+- [车载以太网](../interfaces/ethernet.md) 从 RTE 读取只读快照。KeyM 管理独立密钥，SecOC 持有连接挑战值，E2E 分别跟踪收发序号。DoIP 会话与本机、ISO-TP 分开，共享 Dem。
 - [Linux 环境](../../Project/Platform/Linux/os/reactor.cpp) 持有时钟、信号、套接字和描述符。[启动入口](../../Project/System/ecum.cpp) 校验配置、恢复持久化数据、注入验签服务，最后选择运行后端。
 
-`make check-layers` 检查直接 include 依赖。ASW 与 BSW 之间只共享 RTE 端口类型。测试无法证明所有间接依赖和运行时行为符合 CP 规范。
+`python3 tests/architecture/check_layers.py` 检查直接 include 依赖。ASW 与 BSW 之间只共享 RTE 端口类型。测试无法证明所有间接依赖和运行时行为符合 CP 规范。
 
 ## 启动和资源所有权
 
