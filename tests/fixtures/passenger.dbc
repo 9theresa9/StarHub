@@ -1,0 +1,11 @@
+VERSION "bench"
+NS_ :
+BS_:
+BU_: Vehicle NCU
+BO_ 801 Motion: 4 Vehicle
+ SG_ Speed : 0|16@1+ (0.01,0) [0|300] "km/h" NCU
+ SG_ Temperature : 23|16@0- (0.5,-10) [-100|120] "C" NCU
+BO_ 802 Energy: 3 Vehicle
+ SG_ Soc : 0|8@1+ (1,0) [0|100] "%" NCU
+ SG_ Warnings : 8|3@1+ (1,0) [0|7] "" NCU
+ SG_ Charging : 16|8@1+ (1,0) [0|3] "" NCU

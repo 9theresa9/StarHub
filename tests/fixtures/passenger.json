@@ -1,0 +1,7 @@
+{
+  "Motion.Speed": {"role": "speed", "timeout_ms": 500, "fallback": 0},
+  "Motion.Temperature": {"timeout_ms": 1000, "fallback": -128},
+  "Energy.Soc": {"role": "soc"},
+  "Energy.Warnings": {"role": "alarms"},
+  "Energy.Charging": {"role": "charge"}
+}

@@ -5,7 +5,10 @@ namespace cp::asw {
 struct Vehicle {
 	VehicleData data;
 	std::uint64_t invalid = 0, trip = 0, distance_units = 0;
-	Millis elapsed = 0;
+	Millis elapsed = 0, driving_ms = 0, idle_ms = 0;
+	int max_speed = 0;
+	unsigned overspeeds = 0;
+	void invalidate();
 	std::optional<bool> inside;
 	void receive(Sample sample, Millis now, Outputs &out);
 	void locate(Position fix, Millis now, Outputs &out);
@@ -16,7 +19,8 @@ struct Vehicle {
 	void run(Millis now, Mode mode, Outputs &out);
 private:
 	Millis speed_until = 0, soc_until = 0, charge_until = 0, fix_until = 0;
-	Millis start = 0, integrated = 0;
+	Millis start = 0, integrated = 0, high_at = 0;
+	bool high_latched = false;
 	unsigned invalid_mask = 0;
 	std::optional<Fence> fence;
 };

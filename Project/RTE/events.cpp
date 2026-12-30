@@ -5,7 +5,8 @@ namespace cp {
 void Runtime::publish(Event event)
 {
 	static constexpr std::array labels{"VEHICLE","BATTERY","ALARM","POSITION","ENTER","EXIT",
-					   "IMPACT","MOTION","PERIODIC","POWER","SOS","CHARGING","SUPPLY"};
+					   "IMPACT","MOTION","PERIODIC","POWER","SOS","CHARGING","SUPPLY",
+					   "TRIP_END","OVERSPEED","ALARM_CLEAR"};
 	const auto &d = vehicle.data;
 	std::ostringstream msg;
 	msg << labels.at(static_cast<unsigned>(event)) << " ms=" << now
@@ -14,6 +15,11 @@ void Runtime::publish(Event event)
 	    << " charge=" << d.charge.value_or(-1) << " mv=" << d.millivolts
 	    << " gps=" << bool(d.fix) << " faults=" << dem.active() << " trip=" << vehicle.trip
 	    << " meters=" << vehicle.distance_units / 360000 << " moving=" << d.moving;
+	if (event == Event::trip_end) {
+		msg << " duration_ms=" << vehicle.elapsed << " drive_ms=" << vehicle.driving_ms
+		    << " idle_ms=" << vehicle.idle_ms << " max_speed=" << vehicle.max_speed
+		    << " overspeeds=" << vehicle.overspeeds;
+	}
 	if (d.fix && (event == Event::position || event == Event::sos)) {
 		msg << " lat=" << d.fix->lat_e7 << " lon=" << d.fix->lon_e7;
 	}
@@ -56,10 +62,12 @@ void Runtime::can(bsw::Frame frame)
 {
 	auto policy = routing();
 	policy.awake = policy.awake && bus_a.online();
-	const auto result = router.receive(frame, policy);
+	const auto result = router.receive(frame, policy, now);
 	gateway.observe(result, *this);
-	if (result.sample) {
-		vehicle.receive(*result.sample, now, *this);
+	for (const auto &sample : result.samples) {
+		if (sample) {
+			vehicle.receive(*sample, now, *this);
+		}
 	}
 }
 
@@ -70,8 +78,38 @@ void Runtime::ignition(bool active)
 			vehicle.start_trip(now);
 			next_report = now + 10000;
 		}
+		publish(active ? Event::power : Event::trip_end);
+	}
+}
+
+bool Runtime::accessory(bool active)
+{
+	const bool changed = power.accessory != active;
+	if (!power.acc(active, now)) {
+		return false;
+	}
+	if (changed) {
 		publish(Event::power);
 	}
+	return true;
+}
+
+bool Runtime::wake(std::string_view source)
+{
+	if (power.protected_supply || (source != "CAN" && source != "CELL")) {
+		return false;
+	}
+	power.wake(now, source == "CAN" ? "CAN" : "CELL");
+	return true;
+}
+
+bool Runtime::wake_timer(Millis delay)
+{
+	if (delay > 60000) {
+		return false;
+	}
+	power.timer = delay ? now + delay : 0;
+	return true;
 }
 
 void Runtime::location(Position fix)
@@ -91,13 +129,14 @@ void Runtime::acceleration(Acceleration sample)
 
 void Runtime::supply(int mv)
 {
+	power.supply(mv, now);
 	vehicle.supply(mv, *this);
 }
 
 void Runtime::sos(bool active)
 {
 	if (active) {
-		power.wake(now);
+		power.wake(now, "SOS");
 		emergency.trigger(*this);
 		output.emplace_back("SOS_LOCAL");
 	} else {

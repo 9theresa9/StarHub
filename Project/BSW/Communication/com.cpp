@@ -4,7 +4,7 @@
 
 namespace cp::bsw {
 /** @brief 支持 DBC Intel 与 Motorola 位序。提取和有符号扩展完成后才缩放。 */
-std::optional<int> decode(Field f, std::span<const std::uint8_t> bytes)
+std::optional<std::int64_t> extract(Field f, std::span<const std::uint8_t> bytes)
 {
 	if (f.width == 0 || f.width > 32 || !f.factor || !f.divisor || bytes.size() > 8) {
 		return {};
@@ -18,13 +18,22 @@ std::optional<int> decode(Field f, std::span<const std::uint8_t> bytes)
 		}
 		const auto bit = (unsigned(bytes[pos / 8]) >> (pos % 8)) & 1U;
 		raw |= std::int64_t{bit} << (intel ? i : f.width - 1 - i);
-		pos = intel ? pos + 1 : (pos % 8 == 0 ? pos + 15 : pos - 1);
+		pos = next_bit(pos, f.order);
 	}
 	const auto limit = std::int64_t{1} << f.width;
 	if (f.signed_value && raw >= limit / 2) {
 		raw -= limit;
 	}
-	const auto value = raw * f.factor / f.divisor + f.offset;
+	return raw;
+}
+
+std::optional<int> decode(Field f, std::span<const std::uint8_t> bytes)
+{
+	const auto raw = extract(f, bytes);
+	if (!raw) {
+		return {};
+	}
+	const auto value = *raw * f.factor / f.divisor + f.offset;
 	if (value < std::numeric_limits<int>::min() || value > std::numeric_limits<int>::max()) {
 		return {};
 	}

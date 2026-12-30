@@ -67,6 +67,8 @@ public:
 	Runtime(bsw::NvM &state, std::function<bool()> verifier);
 	Runtime(const Runtime &) = delete;
 	Runtime &operator=(const Runtime &) = delete;
+	void load_signals(std::string_view data) { router.database.emplace(data); }
+	bool signal_value(std::string_view name);
 	void can(bsw::Frame frame);
 	void bus_event(char bus, bsw::BusEvent event);
 	bool checkpoint(Millis gap);
@@ -75,6 +77,9 @@ public:
 	void diagnostic_ip(bsw::DoIP &session, bsw::Writer &out, bsw::View frame) const;
 	void reset_controller() { local_dcm = {}; }
 	void ignition(bool active);
+	bool accessory(bool active);
+	bool wake(std::string_view source);
+	bool wake_timer(Millis delay);
 	void location(Position fix);
 	void fence(Fence bounds);
 	void acceleration(Acceleration sample);

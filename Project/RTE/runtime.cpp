@@ -15,7 +15,7 @@ Runtime::Runtime(bsw::NvM &state, std::function<bool()> verifier)
 
 Conditions Runtime::conditions() const
 {
-	return {power.mode, emergency.pending, !(dem.active() & static_cast<unsigned>(Fault::supply)),
+	return {power.mode, emergency.pending, !power.protected_supply && !(dem.active() & static_cast<unsigned>(Fault::supply)),
 		cloud.session == Session::online};
 }
 
@@ -82,7 +82,12 @@ void Runtime::dispatch()
 	if (upgrade.run(now, conditions())) {
 		power.wake(now);
 	}
-	if (power.run(now, emergency.pending || upgrade.state != Update::idle)) {
+	if (power.run(now, emergency.pending || upgrade.state != Update::idle, cloud.outstanding.has_value())) {
+		vehicle.invalidate();
+		if (router.database) {
+			router.database->invalidate();
+		}
+		request_out.reset();
 		cloud.link(false, now);
 	}
 	if (power.mode == Mode::driving && now >= next_report) {

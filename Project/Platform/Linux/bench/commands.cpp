@@ -140,6 +140,19 @@ bool command(Runtime &rt, std::string_view line, bool live)
 	if (n != 1) {
 		return false;
 	}
+	if (cmd == "ACC" && (arg == "0" || arg == "1")) {
+		return rt.accessory(arg == "1");
+	}
+	if (cmd == "WAKE") {
+		return rt.wake(arg);
+	}
+	if (cmd == "WAKE_TIMER") {
+		Millis delay;
+		return number(arg, delay) && rt.wake_timer(delay);
+	}
+	if (cmd == "SIGNAL") {
+		return rt.signal_value(arg);
+	}
 	if (cmd == "TICK" || cmd == "ACK") {
 		Millis value;
 		if (!number(arg, value)) {

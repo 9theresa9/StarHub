@@ -1,0 +1,64 @@
+"""Synthetic vehicle profile and power transitions via the public runtime."""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+from host import run
+
+fixtures = Path(__file__).resolve().parents[1] / "fixtures"
+profile = fixtures / "passenger.signals"
+
+
+class Product(unittest.TestCase):
+    def test_matrix(self):
+        out = run("SIGNAL Motion.Speed\nCAN A 321#100EFFF6\nSIGNAL Motion.Temperature\n"
+                  "SIGNAL Motion.Speed\nCAN A 322#500102\nSTATUS\nTICK 500\nSIGNAL Motion.Speed\n"
+                  "STATUS\nCAN A 321#FFFF0000\nSIGNAL Motion.Speed\nCAN A 123#0102\nSTATUS\n",
+                  NCU_SIGNALS=str(profile))
+        self.assertIn("quality=MISSING value=0", out)
+        self.assertIn("Temperature quality=VALID value=-15", out)
+        self.assertIn("Speed quality=VALID value=36", out)
+        self.assertIn("speed=3600 soc=80 charge=2", out)
+        self.assertIn("Speed quality=STALE value=0", out)
+        self.assertIn("speed=-1 soc=80 charge=2", out)
+        self.assertIn("Speed quality=INVALID value=0", out)
+        self.assertIn("unmatched=1", out)
+        self.assertNotIn("TX B", out)
+
+    def test_invalid_matrix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad"
+            data = profile.read_text()
+            for old, new in [("NCU1 5", "NCU1 4"), ("23 16", "7 16"),
+                             ("0 16", "0 33"), ("charge", "soc"), ("801 4", "801 1")]:
+                path.write_text(data.replace(old, new))
+                run("", 1, NCU_SIGNALS=str(path))
+
+    def test_voltage_and_wake(self):
+        out = run("ACC 1\nTICK 31000\nPOWER\nBAT 8500\nTICK 1999\nPOWER\nTICK 1\nPOWER\n"
+                  "BAT 9700\nTICK 8000\nPOWER\nBAT 12000\nTICK 5000\nPOWER\nACC 0\n"
+                  "WAKE_TIMER 35000\nTICK 30000\nTICK 5000\nPOWER\nTICK 30000\nWAKE CELL\nPOWER\n")
+        self.assertIn("mode=0 acc=1 protected=0 source=ACC", out)
+        self.assertEqual(out.count("mode=2 acc=1 protected=1"), 2)
+        self.assertIn("source=RESTORE", out)
+        self.assertIn("source=TIMER sleeps=2 wakes=2", out)
+        self.assertIn("source=CELL sleeps=3 wakes=3", out)
+        run("BAT 8000\nTICK 2000\nWAKE CAN\n", 2)
+        self.assertIn("mode=0", run("SOS\nBAT 8000\nTICK 5000\nPOWER\n"))
+
+    def test_trip_and_offline_events(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            options = {"NCU_OUTBOX": str(Path(tmp) / "nvm")}
+            out = run("IGN 1\nCAN A 123#E02E\nTICK 1000\nTICK 500\nCAN A 123#0000\n"
+                      "TICK 1000\nIGN 0\nTRIP\n", **options)
+            self.assertIn("drive_ms=1500 idle_ms=1000 max_speed=12000 overspeeds=1", out)
+            data = run("LINK UP\nLOGIN_OK\nACK 1\nACK 2\nACK 3\nACK 4\nACK 5\nSTATUS\n", **options)
+            self.assertEqual(data.count(" OVERSPEED "), 1)
+            self.assertIn(" TRIP_END ", data)
+            self.assertIn("duration_ms=2500", data)
+            self.assertIn("depth=0", data)
+
+
+if __name__ == "__main__":
+    unittest.main(argv=[sys.argv[0]])

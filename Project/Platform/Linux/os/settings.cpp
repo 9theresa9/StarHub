@@ -121,6 +121,7 @@ Settings read_settings()
 	if (auto name = environment("NCU_SOCKET")) {
 		settings.socket_name = *name;
 	}
+	settings.signals = environment("NCU_SIGNALS");
 	settings.log_dir = environment("NCU_LOG_DIR");
 	if (settings.log_dir && settings.backend == Backend::replay) {
 		throw std::invalid_argument("NCU_LOG_DIR requires service or vcan");

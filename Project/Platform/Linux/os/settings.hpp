@@ -27,6 +27,7 @@ struct Settings {
 	bool with_bus = false;
 	bool isotp = false;
 	std::string socket_name = "ncu-tbox";
+	std::optional<std::string> signals;
 	std::optional<std::string> log_dir;
 	std::optional<std::string> outbox;
 	std::optional<std::string> key_file;

@@ -31,7 +31,7 @@ void Gateway::observe(const RouteResult &result, Outputs &out)
 			out.report(Fault::tx, true);
 			break;
 	}
-	if (result.sample) {
+	if (result.collected) {
 		++collected;
 	}
 }

@@ -10,6 +10,7 @@ add_library(ncu_bsw STATIC
     BSW/Communication/sd.cpp
     BSW/Communication/cansm.cpp
     BSW/Communication/com.cpp
+    BSW/Communication/database.cpp
     BSW/Communication/pdur.cpp
     BSW/Diagnostics/dcm.cpp
     BSW/Diagnostics/doip.cpp

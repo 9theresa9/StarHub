@@ -1,0 +1,6 @@
+NCU1 5
+801 4 Motion.Speed 0 16 0 0 0.01 0 0 300 0 500 speed
+801 4 Motion.Temperature 23 16 1 1 0.5 -10 -100 120 -128 1000 raw
+802 3 Energy.Soc 0 8 0 0 1 0 0 100 -1 5000 soc
+802 3 Energy.Warnings 8 3 0 0 1 0 0 7 -1 5000 alarms
+802 3 Energy.Charging 16 8 0 0 1 0 0 3 -1 5000 charge

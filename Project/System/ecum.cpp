@@ -1,4 +1,5 @@
 #include "System/ecum.hpp"
+#include "Platform/Linux/storage/files.hpp"
 #include "BSW/Storage/nvm.hpp"
 #include "Platform/Linux/bench/replay.hpp"
 #include "Platform/Linux/os/reactor.hpp"
@@ -20,6 +21,9 @@ int run()
 		}
 		return settings.backend == host::Backend::replay;
 	});
+	if (settings.signals) {
+		runtime.load_signals(host::load_file(settings.signals->c_str(), 2 * 1024 * 1024));
+	}
 	storage.finish_recovery();
 	if (settings.backend == host::Backend::replay) {
 		return host::replay(runtime, storage);

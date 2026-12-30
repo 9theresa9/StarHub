@@ -36,12 +36,29 @@ void Runtime::status()
 	output.push_back(row.str());
 }
 
+bool Runtime::signal_value(std::string_view name)
+{
+	if (!router.database) {
+		return false;
+	}
+	auto row = router.database->query(name, now);
+	if (row.empty()) {
+		return false;
+	}
+	output.push_back(row);
+	return true;
+}
+
 bool Runtime::query(std::string_view name)
 {
 	std::ostringstream row;
 	if (name == "STATUS") {
 		status();
 		return true;
+	} else if (name == "POWER") {
+		row << "POWER mode=" << int(power.mode) << " acc=" << power.accessory
+		    << " protected=" << power.protected_supply << " source=" << power.source
+		    << " sleeps=" << power.sleeps << " wakes=" << power.wakes << " timer=" << power.timer;
 	} else if (name == "ROUTES") {
 		const auto policy = routing();
 		row << "ROUTES awake=" << policy.awake;
@@ -64,7 +81,9 @@ bool Runtime::query(std::string_view name)
 	} else if (name == "TRIP") {
 		row << "TRIP id=" << vehicle.trip << " ms=" << vehicle.elapsed
 		    << " meters=" << vehicle.distance_units / 360000 << " moving=" << vehicle.data.moving
-		    << " inside=" << (vehicle.inside ? int(*vehicle.inside) : -1);
+		    << " drive_ms=" << vehicle.driving_ms
+		    << " idle_ms=" << vehicle.idle_ms << " max_speed=" << vehicle.max_speed
+		    << " overspeeds=" << vehicle.overspeeds << " inside=" << (vehicle.inside ? int(*vehicle.inside) : -1);
 	} else if (name == "DTC") {
 		row << "DTC active=" << dem.active() << " history=" << dem.history();
 	} else if (name == "CLEAR") {
