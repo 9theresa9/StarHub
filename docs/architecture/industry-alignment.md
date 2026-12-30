@@ -11,7 +11,7 @@
 
 ## 行为与验证追溯
 
-以下用例均在 [Linux 集成测试](../../tests/integration/test_native.py) 中。运行 `make -j3 test` 同时检查分层和字段配置。
+以下用例均在 [Linux 集成测试](../../tests/integration/test_native.py) 中。GitHub Actions 同时检查分层和字段配置。
 
 | 参考条目 | 已实现的行为 | 代表用例 |
 |---|---|---|

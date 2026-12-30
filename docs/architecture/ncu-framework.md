@@ -35,6 +35,7 @@ flowchart TB
     A["SocketCAN · vcan0"]
     Z["SocketCAN · vcan1"]
     F["文件系统"]
+    H["网络工作线程 · HTTPS / MQTTS"]
   end
   O --> S --> R
   I --> C
@@ -47,6 +48,7 @@ flowchart TB
   S --> W[WdgM]
   P --> Z
   N --> K --> F
+  R <-->|类型化请求和回执| H
 ```
 
 - [ASW](../../Project/Application) 持有业务状态。车辆组件只接收物理量，无法直接读写 CAN、访问文件系统或拨号。
@@ -87,4 +89,4 @@ flowchart TB
 
 ## 可替换项
 
-车型信号保存在 [Project/Config/vehicle_profile/generic.cpp](../../Project/Config/vehicle_profile/generic.cpp)。平台会话只依赖链路、登录确认和 ACK，不绑定上市市场或监管协议。当前以台架控制端提供这些事件。后续可在 Linux 边界接入生产通信适配器并分别验证鉴权、数据隐私和会话恢复。新增车控动作前必须具备车厂授权、车辆状态约束、诊断与反馈契约。当前统一拒绝远控。
+车型信号保存在 [Project/Config/vehicle_profile/generic.cpp](../../Project/Config/vehicle_profile/generic.cpp)。平台会话只依赖链路、登录确认和 ACK，不绑定上市市场或监管协议。离线模式由台架控制端提供这些事件。启用[双向 TLS 通信](../interfaces/cloud.md)后，网络工作线程发送已持久化的上报副本，事件循环处理回执并推进队列。本机控制端失去登录和 ACK 注入权限。生产部署仍需对接车厂协议并验证鉴权和数据隐私。新增车控动作前必须具备车厂授权、车辆状态约束、诊断与反馈契约。当前统一拒绝远控。

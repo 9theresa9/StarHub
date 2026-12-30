@@ -1,29 +1,31 @@
 # Gateway Demo · Linux NCU
 
-面向 Linux 离线台架的 T-Box 与单向 CAN 网关。产品代码统一使用 C++20，应用服务、手写 RTE 和基础软件按 AUTOSAR Classic 职责分层。构建和运行独立于原嵌入式工程，使用合成车型数据。
+Linux C++20 T-Box 与单向 CAN 网关。应用服务、手写 RTE 和基础软件按 AUTOSAR Classic 职责分层。默认使用合成车型和离线回放。可选 [HTTPS 或 MQTT 双向 TLS 通信](docs/interfaces/cloud.md)。
 
-## 编译和验证
+## GitHub 编译与下载
 
-需要 Linux、C++20 编译器、CMake 3.20 以上、GNU Make 或 Ninja、libsodium、libsystemd。测试需要 Python 3 和支持 Ed25519 的 OpenSSL 命令行。下面使用默认 CMake 生成器。
+项目统一在 **GitHub Actions** 上编译。推送 main、提交拉取请求或手动触发 [Linux NCU](https://github.com/9theresa9/gateway-demo/actions/workflows/linux.yml) 后，选择目标提交的运行记录，检查 host、sanitizers 和 vcan 三项结果。Artifacts 中提供两份 JUnit 报告和 Linux x86_64 程序包。保留期为 14 天。
+
+宿主机使用 Ubuntu 24.04，程序动态链接 libsodium、libsystemd、libcurl、libmosquitto 和 OpenSSL。以下命令在仓库根目录执行，使用已登录且能访问仓库的 GitHub CLI 下载指定运行的产物。将 RUN_ID 设为页面上的运行编号，使用空的 dist 目录。
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build --parallel 3
-ctest --test-dir build --output-on-failure
-./build/gateway < tests/fixtures/tbox.in
-./build/tbox < tests/fixtures/diagnostics.in
+SHA=$(gh run view "$RUN_ID" --json headSha --jq .headSha)
+gh run download "$RUN_ID" --name "ncu-linux-x86_64-$SHA" --dir dist
+(cd dist && sha256sum -c SHA256SUMS && tar -xzf ncu-linux-x86_64.tar.gz && test "$(cat REVISION)" = "$SHA")
+./dist/gateway < tests/fixtures/tbox.in
+./dist/tbox < tests/fixtures/diagnostics.in
 ```
 
-也可以用 `make -j3 test` 完成配置、编译和测试。运行 `make -j3 sanitize` 在独立目录执行 ASan 和 UBSan 检查。两个可执行入口使用同一程序。
+校验文件可检测下载损坏。REVISION 记录对应提交，程序包未签名。两个入口使用同一程序。
 
-虚拟 CAN 与多帧诊断测试可执行 `make -j3 test-vcan-isolated`，需要 sudo 和内核模块。参见[运行监控及恢复说明](docs/interfaces/supervision.md)。仓库的 [GitHub Actions](.github/workflows/linux.yml) 对 main 推送及拉取请求分别执行常规构建、内存检查和虚拟总线测试。
+## 运行本机服务
 
-## 本地服务
-
-在一个终端运行 `make service`，另一个终端执行
+在一个终端运行 `NCU_BACKEND=service ./dist/tbox`，另一个终端执行
 
 ```sh
 python3 tools/bench.py < tests/fixtures/tbox.in
 ```
 
-[评审入口](docs/README.md) · [C++ 工程分层](docs/architecture/project-layout.md) · [总体架构](docs/architecture/ncu-framework.md) · [厂商与 CP 对照](docs/architecture/industry-alignment.md) · [诊断示例](docs/interfaces/diagnostics.md) · [运行与密钥配置](docs/interfaces/host.md) · [验证范围](docs/verification/review.md)
+该示例只用于离线台架。启用云端后由网络端点提供登录和业务回执，本机控制端无法注入确认。
+
+[评审入口](docs/README.md) · [C++ 工程分层](docs/architecture/project-layout.md) · [总体架构](docs/architecture/ncu-framework.md) · [厂商与 CP 对照](docs/architecture/industry-alignment.md) · [诊断](docs/interfaces/diagnostics.md) · [运行配置](docs/interfaces/host.md) · [监控与恢复](docs/interfaces/supervision.md) · [验证范围](docs/verification/review.md)

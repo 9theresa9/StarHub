@@ -3,14 +3,13 @@
 ## 本地复现
 
 ```sh
-make -j3 test
-./build/tbox < tests/fixtures/supervision.in
-make -j3 test-vcan-isolated
+./dist/tbox < tests/fixtures/supervision.in
+tools/test-vcan.sh ./dist/gateway
 ```
 
 [回放输入](../../tests/fixtures/supervision.in) 使用虚拟毫秒时钟。预期 B 口状态依次为 BUS_OFF、SETTLING、ONLINE。读故障 E1000B 应看到状态由 21 变为 20，最终 SELFTEST PASS。最后一次推进 5000 ms 也会触发车速过期。
 
-[隔离测试](../../tools/test-vcan.sh) 需要当前用户可以非交互调用 sudo，内核提供 vcan、can_raw 和 can_isotp，系统安装 iproute2 和 util-linux。脚本在独立网络和挂载命名空间内创建 vcan0 与 vcan1，再降权到调用者运行 [Python 集成测试](../../tests/integration/test_vcan.py)。进程退出后释放命名空间。如果已有两条独占的测试接口，可以直接使用 `make test-vcan`。该测试会在虚拟总线上注入错误帧。
+[隔离测试](../../tools/test-vcan.sh) 需要当前用户可以非交互调用 sudo，内核提供 vcan、can_raw 和 can_isotp，系统安装 iproute2 和 util-linux。脚本在独立网络和挂载命名空间内创建 vcan0 与 vcan1，再降权到调用者运行 [Python 集成测试](../../tests/integration/test_vcan.py)。进程退出后释放命名空间。如果已有两条独占的测试接口，可以直接使用 `python3 tests/integration/test_vcan.py ./dist/gateway`。该测试会在虚拟总线上注入错误帧。
 
 ## CanSM 与诊断
 
@@ -25,7 +24,7 @@ make -j3 test-vcan-isolated
 | `BUSES` | 查询两端状态和 Bus-Off 次数。连续重复 OFF 不重复计数 |
 | `BUS B OFF`、`BUS B RESTARTED` | 回放专用，也支持 A 口。实时控制端拒绝这两条命令 |
 
-启用 `NCU_BACKEND=vcan NCU_ISOTP=1 ./build/tbox` 或 `NCU_VCAN=1 NCU_ISOTP=1 make service` 后，[CanTp 适配器](../../Project/Platform/Linux/can/cantp.cpp) 通过 [Linux ISO-TP](https://docs.kernel.org/networking/iso15765-2.html) 在 vcan0 接收 0x7E0、回复 0x7E8。使用标准 11 位 ID 和普通物理寻址。分段、流控及重组由内核处理，这两个 ID 从普通路由计数中剔除。每次处理一个完整 PDU，超过 128 字节的请求丢弃并计入 tp_errors。发送成功只表示内核已接受数据。逻辑休眠或 A 口不可用时不回复应用 PDU。默认关闭 ISO-TP。
+启用 `NCU_BACKEND=vcan NCU_ISOTP=1 ./dist/tbox` 或 `NCU_VCAN=1 NCU_ISOTP=1 NCU_BACKEND=service ./dist/tbox` 后，[CanTp 适配器](../../Project/Platform/Linux/can/cantp.cpp) 通过 [Linux ISO-TP](https://docs.kernel.org/networking/iso15765-2.html) 在 vcan0 接收 0x7E0、回复 0x7E8。使用标准 11 位 ID 和普通物理寻址。分段、流控及重组由内核处理，这两个 ID 从普通路由计数中剔除。每次处理一个完整 PDU，超过 128 字节的请求丢弃并计入 tp_errors。发送成功只表示内核已接受数据。逻辑休眠或 A 口不可用时不回复应用 PDU。默认关闭 ISO-TP。
 
 ## WdgM 与进程资源
 

@@ -48,6 +48,7 @@ def endpoint(folder, responder=reply):
 
         def do_POST(self):
             assert self.path == "/v1/devices/car01/events"
+            assert self.headers.get_content_type() == "text/plain"
             assert self.connection.getpeercert()["subject"][0][0] == ("commonName", "car01")
             message = self.rfile.read(int(self.headers["Content-Length"])).decode()
             inbox.put(message)
@@ -142,6 +143,38 @@ class Cloud(unittest.TestCase):
                      "NCU_TLS_KEY": str(self.folder / "car02.key")}
             run("", 1, NCU_BACKEND="service", **other)
             self.assertEqual(block, self.outbox.read_bytes())
+
+    def test_reconnect_and_heartbeat(self):
+        received = []
+
+        def respond(message):
+            received.append(message)
+            if len(received) == 1:
+                return "LOGIN_OK"
+            return reply(message)
+
+        with endpoint(self.folder, respond) as (port, inbox):
+            with service(**self.options, NCU_CLOUD_PORT=port) as peer:
+                send(peer, "BAT 12000")
+                wait_for(peer, "failures=1", "CLOUD")
+                self.assertIn("depth=1", send(peer, "STATUS"))
+                wait_for(peer, "acked=1")
+                self.assertIn("confirmed=3", wait_for(peer, "confirmed=3", "CLOUD", timeout=20))
+                self.assertEqual([inbox.get(timeout=1).split()[3] for _ in range(4)],
+                                 ["LOGIN", "LOGIN", "UPLOAD", "HEARTBEAT"])
+                self.assertEqual(len(set(x.split()[2] for x in received)), 4)
+
+    def test_mqtt_unreachable(self):
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            self.options.update(NCU_CLOUD="mqtts", NCU_CLOUD_PORT=str(reservation.getsockname()[1]))
+            with service(**self.options) as peer:
+                send(peer, "BAT 12000")
+                wait_for(peer, "failures=1", "CLOUD")
+                status = send(peer, "STATUS")
+                self.assertIn("depth=1", status)
+                self.assertIn("acked=0", status)
+                self.assertIn("SELFTEST PASS", send(peer, "SELFTEST"))
 
     def test_stale_reply_and_retry(self):
         old = []

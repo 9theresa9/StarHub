@@ -5,8 +5,10 @@
 namespace cp::host {
 namespace {
 class Https final : public Transport {
-	std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> handle{curl_easy_init(), curl_easy_cleanup};
+	std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)> headers{
+		curl_slist_append(nullptr, "Content-Type: text/plain; charset=us-ascii"), curl_slist_free_all};
 	std::string reply;
+	std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> handle{curl_easy_init(), curl_easy_cleanup};
 
 	static std::size_t receive(char *data, std::size_t size, std::size_t count, void *context)
 	{
@@ -29,13 +31,14 @@ class Https final : public Transport {
 public:
 	explicit Https(const CloudConfig &cfg)
 	{
-		if (!handle) {
+		if (!handle || !headers) {
 			throw std::runtime_error("cannot initialize HTTPS");
 		}
 		reply.reserve(256);
 		const auto url = "https://" + cfg.host + ":" + std::to_string(cfg.port) +
 			"/v1/devices/" + cfg.device + "/events";
 		option(CURLOPT_URL, url.c_str());
+		option(CURLOPT_HTTPHEADER, headers.get());
 		option(CURLOPT_PROTOCOLS_STR, "https");
 		option(CURLOPT_PROXY, "");
 		option(CURLOPT_FOLLOWLOCATION, 0L);

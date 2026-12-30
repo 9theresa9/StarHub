@@ -57,7 +57,7 @@
 ## 复现发送失败和恢复
 
 ```sh
-make -s tbox-run < tests/fixtures/diagnostics.in
+./dist/tbox < tests/fixtures/diagnostics.in
 ```
 
 [输入样例](../../tests/fixtures/diagnostics.in) 先关闭能源组，再输入 SOC 80% 和车速 36 km/h，随后模拟 B 口故障。关键输出依次为

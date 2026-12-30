@@ -2,18 +2,18 @@
 
 ## 运行方式
 
-默认用 `make -j4 test` 编译和验证。生成的 `build/gateway` 是指向 `build/tbox` 的兼容链接。执行 `./build/gateway < /dev/null` 可检查完整 C++ 程序的启动行与正常退出。运行前确保没有设置用于其他测试的 NCU 环境变量。
+项目统一通过 [GitHub Actions 编译与下载](../../README.md#github-编译与下载)。解包后的 `dist/gateway` 是指向 `dist/tbox` 的兼容链接。执行 `./dist/gateway < /dev/null` 可检查完整 C++ 程序的启动行与正常退出。运行前确保没有设置用于其他测试的 NCU 环境变量。
 
 | 模式 | 启动命令 | 输入与时间 |
 |---|---|---|
-| 回放 | `./build/tbox < tests/fixtures/tbox.in` | 每行一条命令，虚拟时间从零开始，TICK 推进 |
-| 常驻 | `make service` | 仅本机 Unix 域套接字，timerfd 每 50 ms 唤醒，拒绝 TICK |
-| 虚拟 CAN | `NCU_BACKEND=vcan ./build/tbox` | vcan0 收，vcan1 发，无控制端 |
-| 常驻并接虚拟 CAN | `NCU_VCAN=1 make service` | 同时启用本地控制与虚拟 CAN，转发目标为 vcan1 |
+| 回放 | `./dist/tbox < tests/fixtures/tbox.in` | 每行一条命令，虚拟时间从零开始，TICK 推进 |
+| 常驻 | `NCU_BACKEND=service ./dist/tbox` | 仅本机 Unix 域套接字，timerfd 每 50 ms 唤醒，拒绝 TICK |
+| 虚拟 CAN | `NCU_BACKEND=vcan ./dist/tbox` | vcan0 收，vcan1 发，无控制端 |
+| 常驻并接虚拟 CAN | `NCU_VCAN=1 NCU_BACKEND=service ./dist/tbox` | 同时启用本地控制与虚拟 CAN，转发目标为 vcan1 |
 
-常驻服务也可直接用 `NCU_BACKEND=service ./build/tbox` 运行。启动后在另一个终端执行 `python3 tools/bench.py < tests/fixtures/tbox.in`，或运行 `python3 tools/bench.py` 逐行输入。默认使用 Linux 抽象套接字 ncu-tbox，环境变量 `NCU_SOCKET` 可替换名称，两端保持一致。
+常驻服务也可直接用 `NCU_BACKEND=service ./dist/tbox` 运行。启动后在另一个终端执行 `python3 tools/bench.py < tests/fixtures/tbox.in`，或运行 `python3 tools/bench.py` 逐行输入。默认使用 Linux 抽象套接字 ncu-tbox，环境变量 `NCU_SOCKET` 可替换名称，两端保持一致。
 
-协议为 AF_UNIX SOCK_SEQPACKET，每个包一条文本命令，最长 127 字节，不带换行。单次只接受一个同 UID 客户端。每个请求以 OK 或 REJECTED 消息结束，期间可以收到 TX、LOGIN、HEARTBEAT、UPLOAD 等异步消息。示例客户端仅在提交请求时读取，观察心跳时应持续读取套接字。测试端可注入登录和 ACK，不能当作云端身份凭证。断开时撤销会话。SIGINT 或 SIGTERM 触发退出并打印统计。
+协议为 AF_UNIX SOCK_SEQPACKET，每个包一条文本命令，最长 127 字节，不带换行。单次只接受一个同 UID 客户端。每个请求以 OK 或 REJECTED 消息结束，期间可以收到 TX、LOGIN、HEARTBEAT、UPLOAD 等异步消息。示例客户端仅在提交请求时读取，观察心跳时应持续读取套接字。仅离线台架模式可以注入登录和 ACK，控制端断开时撤销模拟会话。启用[网络通信](cloud.md)后由云端提供回执，控制端断开不影响网络会话。SIGINT 或 SIGTERM 触发退出并打印统计。
 
 回放按行读取，最大 127 字节，忽略空行和 # 开头的注释。进程返回 0 表示正常结束，2 表示某行被拒绝，1 表示启动或运行错误。
 
@@ -38,6 +38,7 @@
 | `FENCE -100 -200 100 200` | 南、西、北、东边界，同定位单位。边界算内，首次定位只建基线，后续进出产生事件。不支持跨日界线 |
 | `IMU 0 0 1000` | 三轴 mg，每轴 ±32000。合成幅值超出 0.8 至 1.2 g 区间产生运动变化，达到 4 g 产生冲击边沿。阈值只供回放 |
 | `TRIP` | 输出行程号、时长 ms、车速积分米数、运动和围栏状态。未知围栏为 -1 |
+| `CLOUD` | 常驻服务查询传输协议及云回执计数 |
 | `LINK UP`、`LINK DOWN` | 模拟通信链路，逻辑休眠期间拒绝连接 |
 | `LOGIN_OK`、`ACK 1` | 登录成功，或确认指定的在途序号。旧 ACK、越序和重复 ACK 拒绝 |
 | `STATUS`、`DTC`、`CLEAR` | 查看状态、故障位或清除已恢复的历史故障 |
@@ -67,7 +68,7 @@ STATUS 的 blocked 统计分组或休眠策略阻止的帧，不计发送失败�
 bench=$(mktemp -d)
 (umask 077 && openssl rand 32 > "$bench/key")
 export NCU_KEY_FILE="$bench/key" NCU_OUTBOX="$bench/queue"
-make service
+NCU_BACKEND=service ./dist/tbox
 ```
 
 重启需保留同一密钥。NCU1 使用 libsodium secretbox 保护队列和诊断记录。错误密钥、数据损坏和并发占用会导致启动失败。仅回放模式允许无密钥的 NCU0 明文校验块，只能使用合成数据。临时文件同步后先发布 .pending，父目录同步后再原子替换主文件并同步目录。队列中只有定位和 SOS 事件可能包含坐标。
