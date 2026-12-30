@@ -75,9 +75,22 @@ bool Incident::write(std::string_view data)
 	return true;
 }
 
+void Incident::gap(Millis at)
+{
+	lost = at;
+	if (stream) {
+		truncated = true;
+	}
+}
+
 void Incident::frame(Millis at, std::string_view row)
 {
 	expire(at);
+	if (rows.empty() || row.size() > sizeof(Row::data)) {
+		gap(at);
+		++errors;
+		return;
+	}
 	if (stream) {
 		write(row);
 	}

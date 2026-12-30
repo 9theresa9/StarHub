@@ -63,3 +63,9 @@ vcan 任务还会通过[独立网络命名空间](../../tools/test-ethernet.sh)�
 ## 评审边界
 
 本轮未证明硬实时调度、掉电最后一笔事务、硬件安全、车厂生产云认证与实际车控能力。真实车型及法规符合性需要主机厂输入、需求到测试追溯、工具链检查、目标硬件资源预算、故障注入、HIL 和整车验收。具体缺口见[功能覆盖](../architecture/tbox-scope.md)。
+
+## 记录仪与 BLE 验收
+
+- [产品回放](../../tests/integration/test_product.py)核对事件首尾边界、重复触发、预录挤出、提前关机、配置拒绝及 BLE 休眠、迟滞和过期。双通道 vcan 测试还将事件 gzip 与原始 260 帧比对。
+- [日志工具测试](../../tests/integration/test_recording_tools.py)读回 ASC、BLF 和 MDF4，验证 CAN FD、RTR、错误帧及相对时差。在本机回环验证 SFTP 主机信任、短读和符号链接拒绝。
+- [BLE 隔离测试](../../tests/integration/test_bluez.py)在临时 D-Bus 验证指定控制器、授权失败、连接、异常读数和恢复。上车前仍需测试真实设备、休眠功耗、存储介质满载与断电恢复。

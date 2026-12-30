@@ -40,3 +40,54 @@ NCU_BACKEND=service NCU_RECORD_DIR="$HOME/ncu-can" NCU_RECORD_FILES=0 ./dist/tbo
 | data | 按总线顺序保存十六进制数据，最多 64 字节 |
 
 离线回放无需 CAN 网卡，使用 `NCU_RECORD_DIR="$HOME/ncu-can" NCU_RECORD_FILES=0 ./dist/tbox < tests/fixtures/tbox.in`。回放同步写入，接收帧在过滤前记录，模拟发送成功另记 TX。服务模式的台架注入与实车来源可按 ifindex 区分。整车采集期间应避免注入台架命令。
+
+## 事件片段
+
+在常规录制配置上增加 `NCU_EVENTS=1`。开启后，手动命令 `MARK`、车辆应用上报的碰撞上升沿及 SOS 触发[事件录制](../../Project/Platform/Linux/recorder/incident.cpp)。触发源来自当前应用事件和本机接口。未接入实车 IMU 或 SOS 信号时，需要先完成车型适配。合成测试示例使用虚拟时钟。
+
+```sh
+folder=$(mktemp -d)
+printf 'CAN A 555#01\nTICK 100\nMARK\nCAN B 321#02\nTICK 20000\n' |
+  NCU_RECORD_DIR="$folder" NCU_EVENTS=1 ./dist/tbox
+gzip -dc "$folder"/ncu-event-*.csv.gz
+```
+
+| 环境变量 | 默认值 | 含义 |
+|---|---|---|
+| NCU_EVENT_PRE_MS | 10000 | 触发前窗口，0 至 60000 ms |
+| NCU_EVENT_POST_MS | 20000 | 触发后窗口，0 至 60000 ms |
+| NCU_EVENT_FRAMES | 32768 | 预录容量，1 至 131072 帧，默认约 10 MiB 内存 |
+
+按所有通道的合计峰值帧率乘预录秒数估算容量。例如每秒 6000 帧、预录 10 秒，至少需要 60000 帧。回放按调度毫秒截取，常驻服务按进入队列时的单调时钟截取，窗口含端点。CSV 内的原始时戳不变。触发前缓存只覆盖本进程已收到的帧。触发后的帧直接写入 gzip 流。窗口内重复触发会合并原因并延长后录时间。常驻模式在收到后续帧或空闲检查时完成封包，回放在后续帧、下一次触发或退出时完成。
+
+发布文件名形如 `ncu-event-<创建纪元纳秒>-<首次触发毫秒>-manual-impact-sos.csv.gz`，仅列出现过的原因。临时文件以 .part 结尾。事件文件独立于主记录轮转，**不会自动清理**，频繁触发可能耗尽同一分区，应规划归档、容量告警和清理。常驻服务 MARK 成功表示触发已入队，应核对最终文件和 RECORDER 计数。
+
+- triggers 与 clips 分别统计处理的触发次数和成功发布的片段数。event_errors 统计触发排队、打开、压缩、同步和发布错误。
+- pre_evicted 是预录窗口内因容量不足被挤出的累计帧数。预录缺口、提前退出或写线程观测到采集缺口时会标注 `-partial`。统计上报可能滞后，应同时核对源端和丢帧计数。断电可能留下不完整的 .part 文件。
+
+## 压缩和导出
+
+在分析机上对已关闭的文件运行[导出工具](../../tools/can_logs.py)。gzip 压缩仅需 Python 标准库。其他格式使用 [python-can](https://python-can.readthedocs.io/en/stable/file_io.html) 和 asammdf，建议在独立 Python 3.12 环境安装。使用上例目录执行以下命令。
+
+```sh
+python3 -m pip install -r tools/recording-requirements.txt
+python3 tools/can_logs.py "$folder/ncu-can-0.csv" "$folder/ncu-can-0.csv.gz"
+for ext in asc blf mf4; do
+  python3 tools/can_logs.py "$folder"/ncu-event-*.csv.gz "$folder/sample.$ext"
+done
+```
+
+输入为原始 CSV 或 gzip CSV。导出 ASC、BLF 和 MDF4 时打印通道映射。台架 A、B 分别为 1、2，实车按接口索引和名称首次出现顺序从 1 编号，各文件单独映射。回放时间以 2000-01-01 UTC 为合成起点，实时帧使用原有纪元时间。混合时间源必须指定 `--clock virtual_ms` 或 `--clock realtime_ns` 分开导出。零实时戳、时间倒退或无效帧会终止导出。目标文件均不允许覆盖。
+
+原始 CSV 和无损 gzip 用于复核。分析格式存在时间精度、通道名、Linux 标志和 DLC 表示差异。经典 CAN 超出 8 的原始 DLC 在分析格式中按有效长度表示。ASC 错误帧只保留错误标记和通道等信息，不保留错误掩码和负载。
+
+## 远程下载
+
+[下载工具](../../tools/fetch_recording.py)使用 [Paramiko SSHClient](https://docs.paramiko.org/en/stable/api/client.html)，依赖上面的 Python 环境。由部署方提供受限的只读 SFTP 账号和经独立渠道核对的主机公钥文件。车端应用没有新增监听端口。推荐将已完成文件发布到隔离的只读目录，保持原采集目录 0700。示例主机和文件名需替换为实际值。
+
+```sh
+python3 tools/fetch_recording.py logs.example.invalid /exports/ncu-event-123-100-manual.csv.gz \
+  ./incident.csv.gz --user reader --known-hosts ./known_hosts --key ./reader.key
+```
+
+仅接受绝对路径下的事件包、已关闭归档段及压缩的循环段，单文件上限 4 GiB。拒绝未知主机、末级符号链接、路径回退和已有目标。核对传输长度、远端大小和修改时间、CSV 表头，压缩文件另读至结尾验证 gzip 校验。上游必须保证文件已关闭且不可变。下载后权限为 0600，gzip 本身不提供加密。

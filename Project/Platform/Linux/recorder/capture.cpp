@@ -165,6 +165,7 @@ void Recorder::finish(Millis time)
 		return;
 	}
 	finished = true;
+	const auto stopped = input ? Incident::now() : time;
 	if (reader.joinable()) {
 		reader.request_stop();
 		reader.join();
@@ -175,7 +176,7 @@ void Recorder::finish(Millis time)
 	} else if (file && fdatasync(file->get())) {
 		++errors;
 	}
-	incident.finish(input ? Incident::now() : time);
+	incident.finish(stopped);
 }
 
 Recorder::~Recorder()

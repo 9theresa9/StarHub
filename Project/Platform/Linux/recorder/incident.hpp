@@ -34,6 +34,7 @@ public:
 	Incident(const RecorderConfig &cfg, int directory, std::string_view title)
 		: config(cfg), dir(directory), header(title), rows(cfg.event_frames) {}
 	static Millis now();
+	void gap(Millis at);
 	void expire(Millis at);
 	void finish(Millis at);
 	void frame(Millis at, std::string_view row);

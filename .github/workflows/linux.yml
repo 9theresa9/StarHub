@@ -113,12 +113,13 @@ jobs:
             libsodium-dev zlib1g-dev libsystemd-dev libcurl4-openssl-dev libssl-dev libmosquitto-dev
           python3 -m venv "$RUNNER_TEMP/quality"
           echo "$RUNNER_TEMP/quality/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/quality/bin/pip" install cantools==40.2.1 gcovr==8.3 dbus-next==0.2.3
+          "$RUNNER_TEMP/quality/bin/pip" install cantools==40.2.1 gcovr==8.3 dbus-next==0.2.3 -r tools/recording-requirements.txt
       - name: Import DBC and check dependency notices
         run: |
           python3 tools/check-dependencies.py
           python3 tools/import_dbc.py tests/fixtures/passenger.dbc quality/passenger.signals --map tests/fixtures/passenger.json
           diff -u tests/fixtures/passenger.signals quality/passenger.signals
+          python3 tests/integration/test_recording_tools.py
           pip list --format=json >quality/python-tools.json
       - name: Static analysis
         run: |

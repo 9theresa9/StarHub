@@ -13,11 +13,12 @@ flowchart TB
     V["Vehicle · 车辆与行程"]
     E["Emergency · SOS"]
     U["Upgrade · 升级事务"]
+    BLE["BleService · 外设电量"]
     NET["Network · 蜂窝承载"]
     T["Telematics · 会话与补传"]
   end
   R["RTE · 类型化端口与 runnable 调度"]
-  R --> G & V & E & U & T & NET
+  R --> G & V & E & U & T & NET & BLE
   G & V & E & T -->|事件与故障| R
   subgraph BSW["基础软件"]
     C["CanIf"] --> P["PduR"] --> M["Com"]
@@ -39,6 +40,8 @@ flowchart TB
     TCP["TCP 端点 · DoIP 仅回环"]
     UDP["UDP · SOME/IP-SD"]
     RAW["SocketCAN · 所有可见接口"] --> REC["记录仪 · 队列与写盘"] --> F
+    R -->|事件标记| REC
+    BT["BlueZ · 授权外设"] --> R
     NM["ModemManager / NetworkManager"] <--> R
     H["网络工作线程 · HTTPS / MQTTS"]
   end

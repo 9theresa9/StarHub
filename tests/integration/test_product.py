@@ -1,6 +1,6 @@
+"""Synthetic vehicle profile and power transitions via the public runtime."""
 import csv
 import gzip
-"""Synthetic vehicle profile and power transitions via the public runtime."""
 from pathlib import Path
 import sys
 import tempfile

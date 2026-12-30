@@ -42,6 +42,8 @@
 | `CLOUD` | 常驻服务查询传输协议及云回执计数 |
 | `LINK UP`、`LINK DOWN` | 模拟通信链路，逻辑休眠期间拒绝连接 |
 | `LOGIN_OK`、`ACK 1` | 登录成功，或确认指定的在途序号。旧 ACK、越序和重复 ACK 拒绝 |
+| MARK | [锁定事件窗口](recorder.md#事件片段)，需启用事件录制 |
+| BLE | [外设电量与连接状态](ble.md)，仅虚拟设备接受模拟输入 |
 | `RECORDER` | [整车原始记录仪](recorder.md)状态、接收、写入、丢失和错误计数 |
 | `SIGNAL 消息.信号` | [导入信号](vehicle-profile.md#导入车型-dbc)的当前值或替代值及质量 |
 | `POWER`、`CELL` | [电源及模组](power-cellular.md)状态。支持 ACC、WAKE、WAKE_TIMER 和虚拟网络控制 |

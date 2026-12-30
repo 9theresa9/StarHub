@@ -190,6 +190,7 @@ void Recorder::store()
 	bool failed = false;
 	bool drained = false;
 	bool dirty = false;
+	std::uint64_t losses = 0;
 	while (!drained) {
 		auto entry = queue.pop_until(sync, drained);
 		const bool due = Clock::now() >= sync;
@@ -197,6 +198,13 @@ void Recorder::store()
 			sync = Clock::now() + std::chrono::seconds(1);
 		}
 		try {
+			if (cfg.event_frames) {
+				const auto total = dropped.load() + kernel_lost.load() + errors.load();
+				if (losses != total || failed) {
+					incident.gap(entry ? entry->at : Incident::now());
+					losses = total;
+				}
+			}
 			if (!entry && !drained) {
 				incident.expire(Incident::now());
 			} else if (entry && entry->trigger != Trigger::none) {
