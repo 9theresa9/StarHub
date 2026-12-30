@@ -153,12 +153,12 @@ void Runtime::enable_modem(bool simulated)
 	network.simulated = simulated;
 }
 
-bool Runtime::simulate_ble(BleSample sample)
+bool Runtime::simulate_peripheral(PeripheralSample sample)
 {
-	if (!ble.simulated || !awake()) {
+	if (!peripheral.simulated || !awake()) {
 		return false;
 	}
-	ble_sample(sample);
+	peripheral_sample(sample);
 	return true;
 }
 
@@ -191,21 +191,21 @@ bool Runtime::simulate_radio(std::string_view action, int signal)
 
 bool Runtime::link(bool up)
 {
-	if (up && !network_ready()) {
+	if (up && !transport_ready()) {
 		return false;
 	}
-	cloud.link(up, now);
+	telematics.link(up, now);
 	return true;
 }
 
 bool Runtime::login()
 {
-	return cloud.authenticated(now);
+	return telematics.authenticated(now);
 }
 
 bool Runtime::ack(std::uint64_t seq)
 {
-	if (memory.pending.empty() || memory.pending.front().seq != seq || !cloud.acknowledge(seq, *this)) {
+	if (memory.pending.empty() || memory.pending.front().seq != seq || !telematics.acknowledge(seq, *this)) {
 		return false;
 	}
 	memory.pop();

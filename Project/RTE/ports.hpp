@@ -5,9 +5,9 @@
 
 namespace cp {
 using Millis = std::uint64_t;
-enum class BleState { offline, blocked, waiting, ready, stale, error };
-struct BleSample {
-	BleState state = BleState::offline;
+enum class PeripheralState { offline, blocked, waiting, ready, stale, error };
+struct PeripheralSample {
+	PeripheralState state = PeripheralState::offline;
 	int percent = -1;
 };
 enum class Trigger { none, manual, impact, sos };

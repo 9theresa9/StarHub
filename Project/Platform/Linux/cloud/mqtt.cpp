@@ -1,4 +1,4 @@
-#include "Platform/Linux/cloud/transport.hpp"
+#include "Platform/Linux/communication/transport.hpp"
 #include <chrono>
 #include <condition_variable>
 #include <mosquitto.h>
@@ -15,7 +15,7 @@ class Mqtt final : public Transport {
 	std::mutex mutex;
 	std::condition_variable changed;
 	bool ready = false, failed = false;
-	std::string expected;
+	const Exchange *pending = nullptr;
 	std::optional<Outcome> result;
 
 	static void connected(mosquitto *mosq, void *context, int rc)
@@ -41,14 +41,14 @@ class Mqtt final : public Transport {
 	{
 		auto &self = *static_cast<Mqtt *>(context);
 		std::lock_guard lock(self.mutex);
-		if (self.expected.empty() || self.result || !msg || msg->retain || msg->qos != 1 ||
+		if (!self.pending || self.result || !msg || msg->retain || msg->qos != 1 ||
 		    !msg->topic || msg->topic != self.reply_topic || !msg->payload ||
 		    msg->payloadlen <= 0 || msg->payloadlen > 256) {
 			return;
 		}
 		const std::string_view body(static_cast<const char *>(msg->payload),
 					    static_cast<std::size_t>(msg->payloadlen));
-		if (body == self.expected) {
+		if (self.pending->matches(body)) {
 			self.result = Outcome::accepted;
 			self.changed.notify_one();
 		}
@@ -62,7 +62,7 @@ class Mqtt final : public Transport {
 	}
 
 public:
-	explicit Mqtt(const CloudConfig &cfg)
+	explicit Mqtt(const CommunicationConfig &cfg)
 		: client(mosquitto_new(cfg.device.c_str(), true, this), mosquitto_destroy),
 		  publish_topic("ncu/v1/" + cfg.device + "/events"), reply_topic("ncu/v1/" + cfg.device + "/ack")
 	{
@@ -97,7 +97,7 @@ public:
 			return Outcome::failed;
 		}
 		result.reset();
-		expected = message.expected;
+		pending = &message;
 		lock.unlock();
 		const auto rc = mosquitto_publish(client.get(), nullptr, publish_topic.c_str(),
 			static_cast<int>(message.request.size()), message.request.data(), 1, false);
@@ -105,13 +105,13 @@ public:
 		if (!rc) {
 			changed.wait_until(lock, deadline, [&] { return result.has_value() || failed; });
 		}
-		expected.clear();
+		pending = nullptr;
 		return failed || rc ? Outcome::failed : result.value_or(Outcome::rejected);
 	}
 };
 }
 
-std::unique_ptr<Transport> make_mqtt(const CloudConfig &config)
+std::unique_ptr<Transport> make_mqtt(const CommunicationConfig &config)
 {
 	return std::make_unique<Mqtt>(config);
 }

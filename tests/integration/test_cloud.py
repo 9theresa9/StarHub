@@ -17,27 +17,9 @@ import time
 import unittest
 
 from host import run, send, service
+from session_contract import StaleReplies, check_delivery, reply, wait_for
 
 sys.argv.pop(1)
-
-
-def wait_for(peer, text, command="STATUS", timeout=7):
-    until = time.monotonic() + timeout
-    while time.monotonic() < until:
-        row = send(peer, command)
-        if text in row:
-            return row
-        time.sleep(0.03)
-    raise AssertionError((text, row))
-
-
-def reply(request):
-    version, device, nonce, kind, *rest = request.split()
-    assert version == "NCU1" and device == "car01" and len(nonce) == 32
-    response = {"LOGIN": "LOGIN_OK", "HEARTBEAT": "PONG"}.get(kind)
-    if kind == "UPLOAD":
-        response = "ACK " + rest[0]
-    return f"{version} {device} {nonce} {response}"
 
 
 @contextlib.contextmanager
@@ -120,7 +102,7 @@ class Cloud(unittest.TestCase):
         shutil.copyfile(self.folder / "car01.key", unsafe)
         unsafe.chmod(0o644)
         for override in [dict(NCU_CLOUD="http"), dict(NCU_DEVICE_ID="car02"), dict(NCU_DEVICE_ID="#"),
-                         dict(NCU_CLOUD_HOST="x/path"), dict(NCU_CLOUD_PORT="65536"),
+                         dict(NCU_CLOUD_HOST="x/path"), dict(NCU_CLOUD_PORT="65536"), dict(NCU_TRANSPORT="ble"),
                          dict(NCU_CLOUD_LOCATION="yes"), dict(NCU_TLS_RELOAD_SEC="4"),
                          dict(NCU_TLS_RELOAD_SEC="x"), dict(NCU_TLS_KEY=str(unsafe)),
                          dict(NCU_TLS_KEY=str(self.folder / "car02.key")), dict(NCU_OUTBOX="")]:
@@ -292,25 +274,12 @@ class Cloud(unittest.TestCase):
                 self.assertIn("SELFTEST PASS", send(peer, "SELFTEST"))
 
     def test_stale_reply_and_retry(self):
-        old = []
-
-        def stale(message):
-            if " UPLOAD " in message:
-                old.append(reply(message))
-                if len(old) == 1:
-                    return old[0].replace("ACK 1", "ACK 2")
-                if len(old) == 2:
-                    return old[0]
-            return reply(message)
-
+        stale = StaleReplies()
+        options = dict(self.options)
+        options["NCU_TRANSPORT"] = options.pop("NCU_CLOUD")
         with endpoint(self.folder, stale) as (port, inbox):
-            with service(**self.options, NCU_CLOUD_PORT=port) as peer:
-                wait_for(peer, "session=2")
-                send(peer, "CAN A 123#0102")
-                wait_for(peer, "rejected=2", "CLOUD")
-                self.assertIn("depth=1", send(peer, "STATUS"))
-                self.assertIn("timeouts=2", wait_for(peer, "acked=1"))
-                self.assertEqual(len(set(old)), 3)
+            with service(**options, NCU_CLOUD_PORT=port) as peer:
+                check_delivery(peer, stale, "https")
                 self.assertEqual(inbox.qsize(), 4)
 
     def test_tls_failure_and_encrypted_restart(self):
@@ -374,6 +343,7 @@ class Cloud(unittest.TestCase):
                 publish(reply(request))
                 self.assertIn("depth=0", wait_for(peer, "acked=1"))
                 self.assertIn("transport=mqtts", send(peer, "CLOUD"))
+                self.assertIn("transport=mqtts", send(peer, "COMM"))
                 self.install("renewed")
                 send(peer, "CERT RELOAD")
                 renewal = sub.stdout.readline().strip()

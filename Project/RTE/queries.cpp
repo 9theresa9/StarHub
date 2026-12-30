@@ -22,13 +22,13 @@ void Runtime::status()
 {
 	const auto &d = vehicle.data;
 	std::ostringstream row;
-	row << "STATUS ms=" << now << " mode=" << int(power.mode) << " session=" << int(cloud.session)
+	row << "STATUS ms=" << now << " mode=" << int(power.mode) << " session=" << int(telematics.session)
 	    << " faults=" << dem.active() << " history=" << dem.history() << " rx=" << gateway.rx
 	    << " rejected=" << gateway.rejected << " unmatched=" << gateway.unmatched
 	    << " bad_length=" << gateway.bad_length << " tx=" << gateway.tx << " tx_fail=" << gateway.failed
 	    << " blocked=" << gateway.blocked << " collected=" << gateway.collected << " invalid=" << vehicle.invalid << " queued=" << memory.queued
-	    << " depth=" << memory.pending.size() << " dropped=" << memory.dropped << " uploads=" << cloud.uploads
-	    << " acked=" << cloud.acked << " timeouts=" << cloud.timeouts << " denied=" << denied
+	    << " depth=" << memory.pending.size() << " dropped=" << memory.dropped << " uploads=" << telematics.uploads
+	    << " acked=" << telematics.acked << " timeouts=" << telematics.timeouts << " denied=" << denied
 	    << " sos=" << emergency.pending << " sos_count=" << emergency.count << " update=" << int(upgrade.state)
 	    << " commits=" << upgrade.commits << " aborts=" << upgrade.aborts << " gps=" << bool(d.fix)
 	    << " speed=" << d.speed.value_or(-1) << " soc=" << d.soc.value_or(-1)
@@ -61,9 +61,9 @@ bool Runtime::query(std::string_view name)
 	} else if (name == "RECORDER") {
 		output.push_back(record_status ? record_status() : "RECORDER disabled");
 		return true;
-	} else if (name == "BLE") {
-		row << "BLE state=" << ble.state() << " battery=" << ble.percentage() << " low=" << ble.low
-		    << " samples=" << ble.samples << " failures=" << ble.failures;
+	} else if (name == "PERIPHERAL") {
+		row << "PERIPHERAL state=" << peripheral.state() << " battery=" << peripheral.percentage() << " low=" << peripheral.low
+		    << " samples=" << peripheral.samples << " failures=" << peripheral.failures;
 	} else if (name == "CELL") {
 		const auto access = network.radio.access;
 		row << "CELL state=" << network.state() << " rat="
@@ -108,8 +108,8 @@ bool Runtime::query(std::string_view name)
 		return true;
 	} else if (name == "SELFTEST") {
 		bool ok = gateway.consistent() && bsw::valid(bsw::profile()) && memory.pending.size() <= memory.capacity &&
-			  (!cloud.outstanding || (!memory.pending.empty() &&
-			   memory.pending.front().seq == *cloud.outstanding && cloud.session == Session::online));
+			  (!telematics.outstanding || (!memory.pending.empty() &&
+			   memory.pending.front().seq == *telematics.outstanding && telematics.session == Session::online));
 		output.emplace_back(ok ? "SELFTEST PASS" : "SELFTEST FAIL");
 		return ok;
 	} else {

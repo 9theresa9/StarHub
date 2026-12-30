@@ -69,7 +69,7 @@ static std::time_t utc(const ASN1_TIME *value)
 }
 
 /** @brief 校验整套凭据，证书必须在有效期内且唯一 CN 与本机设备号一致。 */
-Identity::Identity(const CloudConfig &source)
+Identity::Identity(const CommunicationConfig &source)
 	: ca(source.ca, false), certificate(source.certificate, false), key(source.private_key, true),
 	  transport(source)
 {

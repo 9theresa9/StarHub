@@ -14,6 +14,7 @@ profile = fixtures / "passenger.signals"
 
 class Product(unittest.TestCase):
     def test_ble_battery(self):
+        self.assertIn("PERIPHERAL state=READY battery=53", run("PERIPHERAL SAMPLE 53\nPERIPHERAL\n", NCU_BLE="virtual"))
         self.assertIn("BLE state=DISABLED", run("BLE\nBLE SAMPLE 1\n", 2))
         out = run("BLE UP\nBLE\nBLE SAMPLE 15\nBLE\nBLE SAMPLE 19\nBLE\nBLE SAMPLE 20\nBLE\n"
                   "TICK 15000\nBLE\nBLE SAMPLE 90\nBLE DOWN\nBLE\nTICK 31000\nBLE\n"
@@ -29,6 +30,18 @@ class Product(unittest.TestCase):
                      DBUS_SYSTEM_BUS_ADDRESS="unix:path=/nonexistent-ncu") as peer:
             send(peer, "BLE SAMPLE 80", "REJECTED")
             self.assertIn("battery=-1", send(peer, "BLE"))
+
+    def test_transport_configuration(self):
+        base = dict(NCU_BACKEND="service", NCU_TRANSPORT="ble", NCU_BLE_DEVICE="AA:BB:CC:DD:EE:FF",
+                    NCU_DEVICE_ID="car01", NCU_BLE_ENDPOINT="service000a/char000b",
+                    NCU_BLE_KEY="/nonexistent-ble", NCU_KEY_FILE="/nonexistent-storage",
+                    NCU_OUTBOX="/nonexistent-queue")
+        for override in (dict(NCU_BLE_ENDPOINT="../service000a/char000b"), dict(NCU_TRANSPORT="other"),
+                         dict(NCU_CLOUD_HOST="localhost"), dict(NCU_BLE_KEY=base["NCU_KEY_FILE"]),
+                         dict(NCU_BLE="virtual"), dict(NCU_LOCATION="2")):
+            run("", 1, **{**base, **override})
+        with service() as peer:
+            self.assertEqual(send(peer, "COMM"), "COMM transport=disabled")
 
     def test_recording_precedes_filter_and_survives_sleep(self):
         with tempfile.TemporaryDirectory() as folder:

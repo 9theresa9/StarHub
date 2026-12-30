@@ -16,7 +16,7 @@ Runtime::Runtime(bsw::NvM &state, std::function<bool()> verifier)
 Conditions Runtime::conditions() const
 {
 	return {power.mode, emergency.pending, !power.protected_supply && !(dem.active() & static_cast<unsigned>(Fault::supply)),
-		cloud.session == Session::online};
+		telematics.session == Session::online};
 }
 
 void Runtime::report(Fault fault, bool active)
@@ -65,7 +65,7 @@ void Runtime::advance(Millis time)
 	dispatch();
 }
 
-std::optional<CloudRequest> Runtime::take_request()
+std::optional<SessionRequest> Runtime::take_request()
 {
 	return std::exchange(request_out, std::nullopt);
 }
@@ -82,24 +82,24 @@ void Runtime::dispatch()
 	if (upgrade.run(now, conditions())) {
 		power.wake(now);
 	}
-	if (power.run(now, emergency.pending || upgrade.state != Update::idle, cloud.outstanding.has_value())) {
+	if (power.run(now, emergency.pending || upgrade.state != Update::idle, telematics.outstanding.has_value())) {
 		vehicle.invalidate();
 		if (router.database) {
 			router.database->invalidate();
 		}
 		request_out.reset();
-		cloud.link(false, now);
+		telematics.link(false, now);
 	}
-	if (ble.enabled) {
-		ble.run(now, awake());
+	if (peripheral.enabled) {
+		peripheral.run(now, awake());
 	}
 	if (network.enabled) {
 		network.run(now, awake());
-		if (!network.connected) {
-			cloud.link(false, now);
+		if (requires_network && !network.connected) {
+			telematics.link(false, now);
 			request_out.reset();
-		} else if (!cloud_enabled) {
-			cloud.link(true, now);
+		} else if (requires_network && !transport_enabled) {
+			telematics.link(true, now);
 		}
 	}
 	if (power.mode == Mode::driving && now >= next_report) {
@@ -110,14 +110,14 @@ void Runtime::dispatch()
 	if (!memory.pending.empty()) {
 		seq = memory.pending.front().seq;
 	}
-	auto tx = cloud.run(now, seq, *this);
-	if (cloud_enabled) {
+	auto tx = telematics.run(now, seq, *this);
+	if (transport_enabled) {
 		if (tx.login) {
-			request_out = CloudRequest{CloudKind::login};
+			request_out = SessionRequest{MessageKind::login};
 		} else if (tx.upload) {
-			request_out = CloudRequest{CloudKind::upload, seq.value(), tx.retry, memory.pending.front().text};
+			request_out = SessionRequest{MessageKind::upload, seq.value(), tx.retry, memory.pending.front().text};
 		} else if (tx.heartbeat && !request_out) {
-			request_out = CloudRequest{CloudKind::heartbeat};
+			request_out = SessionRequest{MessageKind::heartbeat};
 		}
 		return;
 	}

@@ -34,6 +34,9 @@ for source in sorted(project.rglob("*")):
             raise SystemExit(f"Invalid include in {relative}: {name}")
         if layer != "Platform" and top in linux:
             raise SystemExit(f"Linux header in {relative}: {name}")
+        if str(relative) in {"Platform/Linux/ble/gatt.cpp", "Platform/Linux/cloud/https.cpp",
+                             "Platform/Linux/cloud/mqtt.cpp"} and top == "RTE":
+            raise SystemExit(f"Transport must use the common exchange interface: {relative}")
         if delimiter == "<" and top not in allowed:
             continue
         if not (project / dep).is_file():

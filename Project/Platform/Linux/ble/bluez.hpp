@@ -9,7 +9,7 @@ namespace cp::host {
 /** @brief 后台访问系统总线，在途请求最多一个，休眠前的应答不得跨唤醒生效。 */
 class Bluez {
 	BoundedQueue<Millis, 1> requests;
-	BoundedQueue<BleSample, 1> replies;
+	BoundedQueue<PeripheralSample, 1> replies;
 	bool busy = false, discard = false;
 	Millis next = 0, backoff = 1000, sent = 0;
 	std::jthread worker;

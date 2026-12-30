@@ -1,6 +1,6 @@
 #pragma once
 #include "Platform/Linux/cloud/identity.hpp"
-#include "Platform/Linux/cloud/transport.hpp"
+#include "Platform/Linux/communication/transport.hpp"
 #include "Platform/Linux/os/bounded_queue.hpp"
 #include "RTE/runtime.hpp"
 #include <atomic>
@@ -8,23 +8,24 @@
 #include <thread>
 
 namespace cp::host {
-/** @brief 云线程只处理请求和只读凭据快照。登录、换证与 ACK 由事件循环提交。 */
-class CloudClient {
+/** @brief 通信线程只处理请求和只读凭据快照。登录、换证与 ACK 由事件循环提交。 */
+class SessionClient {
 	using Credentials = std::shared_ptr<const Identity>;
 	enum class Action { send, disconnect, reload };
 	struct Job {
 		Action action;
 		std::uint64_t epoch;
 		Credentials identity{};
-		std::optional<CloudRequest> request{};
+		std::optional<SessionRequest> request{};
 	};
 	struct Completion {
 		std::uint64_t epoch;
-		CloudKind kind;
+		MessageKind kind;
 		std::uint64_t sequence;
 		Outcome outcome;
 	};
-	const CloudConfig &cfg;
+	const CommunicationConfig &cfg;
+	std::unique_ptr<Transport> local;
 	BoundedQueue<Job, 4> jobs;
 	BoundedQueue<Completion, 4> results;
 	BoundedQueue<Credentials, 1> loaded;
@@ -42,8 +43,8 @@ class CloudClient {
 	void update_identity(Runtime &rt);
 	void rollback();
 public:
-	explicit CloudClient(const CloudConfig &config);
-	~CloudClient();
+	explicit SessionClient(const CommunicationConfig &config);
+	~SessionClient();
 	void update(Runtime &rt);
 	void flush(Runtime &rt);
 	bool reload();

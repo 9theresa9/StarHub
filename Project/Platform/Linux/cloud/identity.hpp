@@ -1,5 +1,5 @@
 #pragma once
-#include "Platform/Linux/cloud/config.hpp"
+#include "Platform/Linux/communication/config.hpp"
 #include "Platform/Linux/os/fd.hpp"
 #include <ctime>
 #include <sys/types.h>
@@ -24,10 +24,10 @@ public:
 
 struct Identity {
 	CredentialFile ca, certificate, key;
-	CloudConfig transport;
+	CommunicationConfig transport;
 	std::time_t begins = 0, expires = 0;
 
-	explicit Identity(const CloudConfig &source);
+	explicit Identity(const CommunicationConfig &source);
 	bool valid(std::time_t now) const { return now != -1 && begins <= now && now < expires; }
 	bool same_source(const Identity &other) const;
 };

@@ -2,6 +2,10 @@
 import asyncio
 import os
 import time
+import tempfile
+from pathlib import Path
+from nacl.secret import SecretBox
+from session_contract import StaleReplies, check_delivery, wait_for
 
 from dbus_next.aio import MessageBus
 from dbus_next.constants import PropertyAccess
@@ -78,14 +82,91 @@ def exercise(device, battery):
         assert device.calls == 2
 
 
+class Endpoint(ServiceInterface):
+    uuid = "95bda94e-e2ee-40bd-8315-d5c7717006ca"
+
+    def __init__(self):
+        super().__init__("org.bluez.GattCharacteristic1")
+        self.key = os.urandom(32)
+        self.box = SecretBox(self.key)
+        self.reply = StaleReplies()
+        self.fragments = []
+        self.value = b""
+        self.corrupt = True
+
+    @dbus_property(access=PropertyAccess.READ)
+    def UUID(self) -> "s":
+        return self.uuid
+
+    @dbus_property(access=PropertyAccess.READ)
+    def MTU(self) -> "q":
+        return 23
+
+    @method()
+    def WriteValue(self, data: "ay", options: "a{sv}"):
+        assert options["type"].value == "request" and 2 < len(data) <= 20
+        index, count = data[:2]
+        if index == 0:
+            self.fragments.clear()
+        assert index == len(self.fragments) and index < count
+        self.fragments.append(data[2:])
+        if len(self.fragments) == count:
+            block = b"".join(self.fragments)
+            assert block.startswith(b"NCU1") and b"car01" not in block
+            request = self.box.decrypt(block[4:]).decode()
+            response = self.reply(request).encode()
+            self.value = b"NCU1" + self.box.encrypt(response)
+            if self.corrupt:
+                self.value = self.value[:-1] + bytes([self.value[-1] ^ 1])
+                self.corrupt = False
+            self.pending = True
+
+    @method()
+    def ReadValue(self, options: "a{sv}") -> "ay":
+        if self.pending:
+            self.pending = False
+            return b""
+        return self.value
+
+
+def transport(device, endpoint):
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        for name, data in (("storage", os.urandom(32)), ("gatt", endpoint.key)):
+            (root / name).write_bytes(data)
+            (root / name).chmod(0o600)
+        options = dict(NCU_TRANSPORT="ble", NCU_BLE_DEVICE="AA:BB:CC:DD:EE:FF",
+                       NCU_BLE_ADAPTER="2", NCU_BLE_ENDPOINT="service000a/char000b",
+                       NCU_DEVICE_ID="car01", NCU_BLE_KEY=str(root / "gatt"),
+                       NCU_OUTBOX=str(root / "queue"), NCU_KEY_FILE=str(root / "storage"),
+                       DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"],
+                       NCU_MODEM="virtual")
+        device.trusted = False
+        with service(**options) as peer:
+            wait_for(peer, "failures=1", "COMM")
+            assert endpoint.corrupt
+            device.trusted = True
+            wait_for(peer, "failures=2", "COMM")
+            assert not endpoint.corrupt and "session=0" in send(peer, "STATUS")
+            assert "state=DISABLED" in send(peer, "CERT")
+            send(peer, "CERT RELOAD", "REJECTED")
+            check_delivery(peer, endpoint.reply, "ble")
+            assert "state=DISABLED" in send(peer, "BLE")
+            assert b"POSITION" not in (root / "queue").read_bytes()
+            wait_for(peer, "confirmed=3", "COMM", timeout=17)
+
+
 async def main():
     bus = await MessageBus().connect()
     device, battery = Device(), Battery()
     for interface in (device, battery):
         bus.export("/org/bluez/hci2/dev_AA_BB_CC_DD_EE_FF", interface)
+    endpoint = Endpoint()
+    bus.export("/org/bluez/hci2/dev_AA_BB_CC_DD_EE_FF/service000a/char000b", endpoint)
     await bus.request_name("org.bluez")
     try:
         await asyncio.to_thread(exercise, device, battery)
+        await asyncio.to_thread(transport, device, endpoint)
     finally:
         bus.disconnect()
 

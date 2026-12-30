@@ -1,4 +1,4 @@
-#include "Platform/Linux/cloud/transport.hpp"
+#include "Platform/Linux/communication/transport.hpp"
 #include <curl/curl.h>
 #include <stdexcept>
 
@@ -29,7 +29,7 @@ class Https final : public Transport {
 	}
 
 public:
-	explicit Https(const CloudConfig &cfg)
+	explicit Https(const CommunicationConfig &cfg)
 	{
 		if (!handle || !headers) {
 			throw std::runtime_error("cannot initialize HTTPS");
@@ -66,12 +66,12 @@ public:
 		    status != 200) {
 			return Outcome::failed;
 		}
-		return reply == message.expected ? Outcome::accepted : Outcome::rejected;
+		return message.matches(reply) ? Outcome::accepted : Outcome::rejected;
 	}
 };
 }
 
-std::unique_ptr<Transport> make_https(const CloudConfig &config)
+std::unique_ptr<Transport> make_https(const CommunicationConfig &config)
 {
 	return std::make_unique<Https>(config);
 }

@@ -65,8 +65,9 @@ Storage::Storage(bsw::NvM &state, const Settings &settings) : memory(state)
 	if (flock(lock->get(), LOCK_EX | LOCK_NB)) {
 		throw std::runtime_error("outbox already in use");
 	}
-	if (settings.cloud) {
-		binding = "CLOUD1 " + settings.cloud->device + "\n";
+	if (settings.communication) {
+		// 保留历史快照前缀。队列绑定逻辑设备，切换传输后继续等待同一队头的回执。
+		binding = "CLOUD1 " + settings.communication->device + "\n";
 	}
 	pending = path + ".pending";
 	recovering = exists(pending);

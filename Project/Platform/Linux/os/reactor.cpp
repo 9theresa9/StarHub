@@ -12,7 +12,7 @@
 #include "Platform/Linux/can/cantp.hpp"
 #include "Platform/Linux/os/supervision.hpp"
 #include "Platform/Linux/os/fault_log.hpp"
-#include "Platform/Linux/cloud/client.hpp"
+#include "Platform/Linux/communication/client.hpp"
 #include <cerrno>
 #include <chrono>
 #include <csignal>
@@ -34,7 +34,7 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 	sigemptyset(&mask);
 	sigaddset(&mask, SIGINT);
 	sigaddset(&mask, SIGTERM);
-	if (settings.cloud) {
+	if (settings.communication) {
 		sigaddset(&mask, SIGHUP);
 	}
 	check(sigprocmask(SIG_BLOCK, &mask, nullptr));
@@ -47,17 +47,17 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 	auto recorder = Recorder::attach(rt, settings);
 	EthernetServer ethernet(settings.ethernet, storage, ep.get());
 	std::optional<Bluez> ble;
-	if (settings.ble_path) {
+	if (settings.battery_sensor) {
 		ble.emplace(*settings.ble_path);
 	}
 	std::optional<Manager> modem;
 	if (settings.modem) {
 		modem.emplace(*settings.modem);
 	}
-	std::optional<CloudClient> cloud;
-	if (settings.cloud) {
-		rt.enable_cloud();
-		cloud.emplace(*settings.cloud);
+	std::optional<SessionClient> communication;
+	if (settings.communication) {
+		rt.enable_transport(settings.communication->requires_network());
+		communication.emplace(*settings.communication);
 	}
 	std::optional<FaultLog> log;
 	if (settings.log_dir) {
@@ -103,7 +103,7 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 	auto disconnect = [&] {
 		rt.reset_controller();
 		peer.reset();
-		if (!cloud) {
+		if (!communication) {
 			rt.link(false);
 		}
 	};
@@ -133,8 +133,8 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 				if (bytes != sizeof(info)) {
 					throw std::runtime_error("signal read failed");
 				}
-				if (info.ssi_signo == SIGHUP && cloud) {
-					cloud->reload();
+				if (info.ssi_signo == SIGHUP && communication) {
+					communication->reload();
 				} else {
 					storage.commit();
 					supervisor.stopping();
@@ -189,12 +189,13 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 					} else if (input == "KEY RELOAD") {
 						accepted = ethernet.reload();
 					} else if (input == "CERT") {
-						rt.output.push_back(cloud ? cloud->certificate_status() : "CERT state=DISABLED");
+						rt.output.push_back(communication ? communication->certificate_status() : "CERT state=DISABLED");
 						accepted = true;
 					} else if (input == "CERT RELOAD") {
-						accepted = cloud && cloud->reload();
-					} else if (input == "CLOUD") {
-						rt.output.push_back(cloud ? cloud->status() : "CLOUD transport=disabled");
+						accepted = communication && communication->reload();
+					} else if (input == "COMM" || input == "CLOUD") {
+						const auto state = communication ? communication->status() : "transport=disabled";
+						rt.output.push_back(std::string(input) + " " + state);
 						accepted = true;
 					} else {
 						accepted = !input.empty() && command(rt, input, true);
@@ -208,8 +209,8 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 				modem->update(rt);
 				rt.dispatch();
 			}
-			if (cloud) {
-				cloud->update(rt);
+			if (communication) {
+				communication->update(rt);
 			}
 			rt.dispatch();
 			ethernet.cycle(rt, fd);
@@ -222,8 +223,8 @@ int serve(Runtime &rt, Storage &storage, const Settings &settings)
 				last_cycle = completed;
 			}
 			storage.commit();
-			if (cloud) {
-				cloud->flush(rt);
+			if (communication) {
+				communication->flush(rt);
 			}
 			for (const auto &message : rt.output) {
 				if (peer && !send_packet(peer->get(), message)) {

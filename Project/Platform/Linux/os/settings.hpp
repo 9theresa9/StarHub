@@ -1,5 +1,5 @@
 #pragma once
-#include "Platform/Linux/cloud/config.hpp"
+#include "Platform/Linux/communication/config.hpp"
 #include <optional>
 #include <cstdint>
 #include <string>
@@ -32,7 +32,7 @@ struct ModemConfig {
 };
 
 struct Settings {
-	bool virtual_ble = false;
+	bool virtual_ble = false, battery_sensor = false;
 	std::optional<std::string> ble_path;
 	bool virtual_modem = false;
 	std::optional<ModemConfig> modem;
@@ -48,7 +48,7 @@ struct Settings {
 	std::optional<std::string> outbox;
 	std::optional<std::string> key_file;
 	std::optional<ImageFiles> firmware;
-	std::optional<CloudConfig> cloud;
+	std::optional<CommunicationConfig> communication;
 };
 
 Settings read_settings();

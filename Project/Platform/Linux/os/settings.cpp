@@ -22,34 +22,72 @@ static bool identifier(std::string_view text, bool hostname)
 		});
 }
 
-static std::optional<CloudConfig> cloud_config(const Settings &settings)
+static std::optional<CommunicationConfig> communication_config(const Settings &settings)
 {
-	const auto mode = environment("NCU_CLOUD");
+	const auto legacy = environment("NCU_CLOUD");
+	auto mode = environment("NCU_TRANSPORT");
+	if (legacy && (mode || (*legacy != "https" && *legacy != "mqtts"))) {
+		throw std::invalid_argument("select one transport");
+	}
 	if (!mode) {
-		for (const auto *name : {"NCU_CLOUD_HOST", "NCU_CLOUD_PORT", "NCU_DEVICE_ID",
-					  "NCU_TLS_CA", "NCU_TLS_CERT", "NCU_TLS_KEY", "NCU_CLOUD_LOCATION", "NCU_TLS_RELOAD_SEC"}) {
+		mode = legacy;
+	}
+	const auto characteristic = environment("NCU_BLE_ENDPOINT");
+	const auto key = environment("NCU_BLE_KEY");
+	if (mode != "ble" && (characteristic || key)) {
+		throw std::invalid_argument("GATT endpoint requires BLE transport");
+	}
+	if (!mode || mode == "ble") {
+		for (const auto *name : {"NCU_CLOUD_HOST", "NCU_CLOUD_PORT", "NCU_TLS_CA",
+					  "NCU_TLS_CERT", "NCU_TLS_KEY", "NCU_TLS_RELOAD_SEC"}) {
 			if (environment(name)) {
-				throw std::invalid_argument("partial cloud configuration");
+				throw std::invalid_argument("IP configuration requires HTTPS or MQTTS");
 			}
 		}
+	}
+	const auto device = environment("NCU_DEVICE_ID");
+	const auto location = environment("NCU_LOCATION");
+	const auto legacy_location = environment("NCU_CLOUD_LOCATION");
+	if (!mode && !device && !location && !legacy_location) {
 		return {};
 	}
-	if ((*mode != "https" && *mode != "mqtts") || settings.backend != Backend::service ||
-	    !settings.outbox || !settings.key_file || settings.outbox->empty()) {
-		throw std::invalid_argument("cloud requires service, encrypted outbox and https or mqtts");
+	const auto share = location.value_or(legacy_location.value_or("0"));
+	if (!mode || settings.backend != Backend::service || !settings.outbox || settings.outbox->empty() ||
+	    !settings.key_file || !device || !identifier(*device, false) || (location && legacy_location) ||
+	    (share != "0" && share != "1")) {
+		throw std::invalid_argument("invalid communication configuration");
+	}
+	CommunicationConfig cfg{};
+	cfg.device = *device;
+	cfg.location = share == "1";
+	if (*mode == "ble") {
+		// 只允许指定设备下形如 service000a/char000b 的特征，禁止跨设备路径。
+		const std::string_view hex = "0123456789abcdefABCDEF";
+		if (!settings.ble_path || !characteristic || characteristic->size() != 20 ||
+		    !characteristic->starts_with("service") || characteristic->compare(11, 5, "/char") ||
+		    characteristic->substr(7, 4).find_first_not_of(hex) != std::string::npos ||
+		    characteristic->substr(16).find_first_not_of(hex) != std::string::npos ||
+		    !key || !key->starts_with('/') || key == settings.key_file || legacy_location) {
+			throw std::invalid_argument("invalid BLE endpoint or key");
+		}
+		cfg.protocol = Protocol::ble;
+		cfg.gatt = {*settings.ble_path, *settings.ble_path + "/" + *characteristic, *key};
+		return cfg;
+	}
+	if (*mode != "https" && *mode != "mqtts") {
+		throw std::invalid_argument("unsupported transport");
 	}
 	const bool https = *mode == "https";
+	cfg.protocol = https ? Protocol::https : Protocol::mqtts;
+	cfg.host = environment("NCU_CLOUD_HOST").value_or("");
+	cfg.ca = environment("NCU_TLS_CA").value_or("");
+	cfg.certificate = environment("NCU_TLS_CERT").value_or("");
+	cfg.private_key = environment("NCU_TLS_KEY").value_or("");
 	const auto port = environment("NCU_CLOUD_PORT").value_or(https ? "443" : "8883");
-	const auto location = environment("NCU_CLOUD_LOCATION").value_or("0");
-	CloudConfig cfg{https ? Protocol::https : Protocol::mqtts, environment("NCU_CLOUD_HOST").value_or(""),
-			0, environment("NCU_DEVICE_ID").value_or(""), environment("NCU_TLS_CA").value_or(""),
-			environment("NCU_TLS_CERT").value_or(""), environment("NCU_TLS_KEY").value_or(""),
-			location == "1"};
 	const auto end = port.data() + port.size();
 	const auto result = std::from_chars(port.data(), end, cfg.port);
 	if (result.ec != std::errc{} || result.ptr != end || cfg.port < 1 || cfg.port > 65535 ||
-	    !identifier(cfg.device, false) || !identifier(cfg.host, true) ||
-	    (location != "0" && location != "1")) {
+	    !identifier(cfg.host, true)) {
 		throw std::invalid_argument("invalid cloud configuration");
 	}
 	if (auto interval = environment("NCU_TLS_RELOAD_SEC")) {
@@ -124,7 +162,8 @@ Settings read_settings()
 	const auto ble = environment("NCU_BLE");
 	const auto address = environment("NCU_BLE_DEVICE");
 	const auto adapter = number_option("NCU_BLE_ADAPTER", 0, 255);
-	if (ble == "bluez" && settings.backend == Backend::service && address && address->size() == 17) {
+	const bool gatt = environment("NCU_TRANSPORT") == "ble";
+	if ((ble == "bluez" || (gatt && !ble)) && settings.backend == Backend::service && address && address->size() == 17) {
 		std::string path = "/org/bluez/hci" + std::to_string(adapter.value_or(0)) + "/dev_";
 		for (std::size_t i = 0; i < address->size(); ++i) {
 			const char c = (*address)[i];
@@ -137,6 +176,7 @@ Settings read_settings()
 			}
 		}
 		settings.ble_path = path;
+		settings.battery_sensor = ble == "bluez";
 	} else if (ble == "virtual" && !address && !adapter && settings.backend != Backend::vcan) {
 		settings.virtual_ble = true;
 	} else if (ble || address || adapter) {
@@ -191,7 +231,7 @@ Settings read_settings()
 	if (image || signature || key) {
 		settings.firmware = ImageFiles{image.value_or(""), signature.value_or(""), key.value_or("")};
 	}
-	settings.cloud = cloud_config(settings);
+	settings.communication = communication_config(settings);
 	settings.ethernet = ethernet_config(settings.backend);
 	settings.cpu = number_option("NCU_CPU", 0, 1023);
 	settings.rr_priority = number_option("NCU_RR_PRIORITY", 1, 99);

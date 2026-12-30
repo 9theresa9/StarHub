@@ -1,6 +1,6 @@
 #pragma once
 #include "RTE/ports.hpp"
-#include "Application/ble_service/ble_service.hpp"
+#include "Application/peripheral_service/peripheral_service.hpp"
 #include "Application/network_service/network_service.hpp"
 #include "BSW/Communication/someip.hpp"
 #include "BSW/Diagnostics/doip.hpp"
@@ -23,9 +23,9 @@
 #include <vector>
 
 namespace cp {
-enum class CloudKind { login, heartbeat, upload };
-struct CloudRequest {
-	CloudKind kind;
+enum class MessageKind { login, heartbeat, upload };
+struct SessionRequest {
+	MessageKind kind;
 	std::uint64_t sequence = 0;
 	unsigned retry = 0;
 	std::string record{};
@@ -35,13 +35,13 @@ struct CloudRequest {
 /** @brief 单写者 RTE，连接应用 runnable、BSW 服务和主机输入。 */
 class Runtime final : public Outputs {
 	std::function<bool()> verify_image;
-	asw::BleService ble;
+	asw::PeripheralService peripheral;
 	asw::Gateway gateway;
 	asw::Network network;
 	asw::Vehicle vehicle;
 	asw::Emergency emergency;
 	asw::Upgrade upgrade;
-	asw::Telematics cloud;
+	asw::Telematics telematics;
 	bsw::BswM power;
 	bsw::Dem dem;
 	bsw::Dcm local_dcm, bus_dcm;
@@ -58,8 +58,8 @@ class Runtime final : public Outputs {
 	bsw::PduR router;
 	bsw::NvM &memory;
 	Millis now = 0;
-	bool cloud_enabled = false;
-	std::optional<CloudRequest> request_out;
+	bool transport_enabled = false, requires_network = true;
+	std::optional<SessionRequest> request_out;
 public:
 	void set_transmitter(std::function<bool(const bsw::Frame &)> transmit);
 	void set_tx_online(bool online);
@@ -93,15 +93,19 @@ public:
 	void supply(int mv);
 	void sos(bool active);
 	bool awake() const { return power.mode != Mode::sleep; }
-	void enable_cloud() { cloud_enabled = true; }
-	bool uses_cloud() const { return cloud_enabled; }
-	std::optional<CloudRequest> take_request();
-	void enable_ble(bool simulated) { ble.enabled = true; ble.simulated = simulated; }
-	void ble_sample(BleSample sample) { ble.observe(sample, now); }
-	bool simulate_ble(BleSample sample);
+	void enable_transport(bool needs_network)
+	{
+		transport_enabled = true;
+		requires_network = needs_network;
+	}
+	bool uses_transport() const { return transport_enabled; }
+	std::optional<SessionRequest> take_request();
+	void enable_peripheral(bool simulated) { peripheral.enabled = true; peripheral.simulated = simulated; }
+	void peripheral_sample(PeripheralSample sample) { peripheral.observe(sample, now); }
+	bool simulate_peripheral(PeripheralSample sample);
 	void enable_modem(bool simulated);
 	bool uses_modem() const { return network.enabled; }
-	bool network_ready() const { return awake() && (!network.enabled || network.connected); }
+	bool transport_ready() const { return awake() && (!requires_network || !network.enabled || network.connected); }
 	unsigned dial_attempts() const { return network.attempts; }
 	bool dialing() const { return network.dial_requested(); }
 	void radio(Radio report) { network.observe(report, now); }

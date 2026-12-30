@@ -85,7 +85,7 @@ bool command(Runtime &rt, std::string_view line, bool live)
 	if (cmd.empty() || cmd.front() == '#') {
 		return true;
 	}
-	if (rt.uses_cloud() && (cmd == "LINK" || cmd == "LOGIN_OK" || cmd == "ACK")) {
+	if (rt.uses_transport() && (cmd == "LINK" || cmd == "LOGIN_OK" || cmd == "ACK")) {
 		return false;
 	}
 	std::array<std::string_view, 5> args{};
@@ -106,15 +106,23 @@ bool command(Runtime &rt, std::string_view line, bool live)
 			rt.sos(cmd == "SOS");
 			return true;
 		}
+		if (cmd == "BLE") {
+			// 兼容旧台架的电量查询。通信状态统一由 COMM 提供。
+			if (!rt.query("PERIPHERAL")) {
+				return false;
+			}
+			rt.output.back().replace(0, 10, "BLE");
+			return true;
+		}
 		return rt.query(cmd);
 	}
-	if (cmd == "BLE") {
+	if (cmd == "PERIPHERAL" || cmd == "BLE") {
 		if (n == 1 && (arg == "UP" || arg == "DOWN")) {
-			return rt.simulate_ble({arg == "UP" ? BleState::waiting : BleState::offline});
+			return rt.simulate_peripheral({arg == "UP" ? PeripheralState::waiting : PeripheralState::offline});
 		}
 		int percent = 0;
 		return n == 2 && arg == "SAMPLE" && number(args[1], percent) && percent >= 0 &&
-		       percent <= 100 && rt.simulate_ble({BleState::ready, percent});
+		       percent <= 100 && rt.simulate_peripheral({PeripheralState::ready, percent});
 	}
 	if (cmd == "CELL" && n <= 2) {
 		int quality = -1;

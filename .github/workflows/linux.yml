@@ -113,7 +113,7 @@ jobs:
             libsodium-dev zlib1g-dev libsystemd-dev libcurl4-openssl-dev libssl-dev libmosquitto-dev
           python3 -m venv "$RUNNER_TEMP/quality"
           echo "$RUNNER_TEMP/quality/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/quality/bin/pip" install cantools==40.2.1 gcovr==8.3 dbus-next==0.2.3 -r tools/recording-requirements.txt
+          "$RUNNER_TEMP/quality/bin/pip" install cantools==40.2.1 gcovr==8.3 dbus-next==0.2.3 PyNaCl==1.6.2 -r tools/recording-requirements.txt
       - name: Import DBC and check dependency notices
         run: |
           python3 tools/check-dependencies.py

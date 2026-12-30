@@ -1,4 +1,4 @@
-#include "Platform/Linux/cloud/client.hpp"
+#include "Platform/Linux/communication/client.hpp"
 #include <algorithm>
 #include <curl/curl.h>
 #include <mosquitto.h>
@@ -25,7 +25,7 @@ struct Libraries {
 	}
 };
 
-Exchange encode(const CloudConfig &cfg, const CloudRequest &request)
+Exchange encode(const CommunicationConfig &cfg, const SessionRequest &request)
 {
 	unsigned char nonce[16];
 	if (RAND_bytes(nonce, sizeof(nonce)) != 1) {
@@ -38,10 +38,10 @@ Exchange encode(const CloudConfig &cfg, const CloudRequest &request)
 		prefix += hex[byte & 15];
 	}
 	prefix += ' ';
-	if (request.kind == CloudKind::login) {
+	if (request.kind == MessageKind::login) {
 		return {prefix + "LOGIN", prefix + "LOGIN_OK"};
 	}
-	if (request.kind == CloudKind::heartbeat) {
+	if (request.kind == MessageKind::heartbeat) {
 		return {prefix + "HEARTBEAT", prefix + "PONG"};
 	}
 	const auto seq = std::to_string(request.sequence);
@@ -57,21 +57,26 @@ Exchange encode(const CloudConfig &cfg, const CloudRequest &request)
 }
 }
 
-CloudClient::CloudClient(const CloudConfig &config)
-	: cfg(config), active(std::make_shared<Identity>(config)), next_check(config.reload_seconds * 1000U)
+SessionClient::SessionClient(const CommunicationConfig &config)
+	: cfg(config), next_check(config.reload_seconds * 1000U)
 {
-	static const Libraries libraries;
+	if (cfg.protocol == Protocol::ble) {
+		local = make_gatt(cfg.gatt);
+	} else {
+		static const Libraries libraries;
+		active = std::make_shared<Identity>(config);
+	}
 	worker = std::jthread([this] { run(); });
 }
 
-CloudClient::~CloudClient()
+SessionClient::~SessionClient()
 {
 	++epoch;
 	jobs.close();
 	worker.join();
 }
 
-void CloudClient::run()
+void SessionClient::run()
 {
 	Credentials in_use;
 	std::unique_ptr<Transport> channel;
@@ -94,16 +99,18 @@ void CloudClient::run()
 		const auto &request = *job->request;
 		auto outcome = Outcome::failed;
 		try {
-			if (job->identity->valid(std::time(nullptr))) {
+			auto *transport = local.get();
+			if (job->identity && job->identity->valid(std::time(nullptr))) {
 				if (!channel || in_use != job->identity) {
 					channel.reset();
 					in_use = job->identity;
 					const auto &settings = in_use->transport;
 					channel = settings.protocol == Protocol::https ? make_https(settings) : make_mqtt(settings);
 				}
-				if (job->epoch == epoch.load()) {
-					outcome = channel->exchange(encode(cfg, request));
-				}
+				transport = channel.get();
+			}
+			if (transport && job->epoch == epoch.load()) {
+				outcome = transport->exchange(encode(cfg, request));
 			}
 		} catch (const std::exception &) {
 			outcome = Outcome::failed;
@@ -116,21 +123,21 @@ void CloudClient::run()
 	}
 }
 
-void CloudClient::reset()
+void SessionClient::reset()
 {
 	jobs.push({Action::disconnect, ++epoch});
 }
 
-bool CloudClient::reload()
+bool SessionClient::reload()
 {
-	if (candidate || reload_state == "checking" || !jobs.push({Action::reload, epoch.load()})) {
+	if (!active || candidate || reload_state == "checking" || !jobs.push({Action::reload, epoch.load()})) {
 		return false;
 	}
 	reload_state = "checking";
 	return true;
 }
 
-void CloudClient::rollback()
+void SessionClient::rollback()
 {
 	if (candidate) {
 		candidate.reset();
@@ -140,7 +147,7 @@ void CloudClient::rollback()
 }
 
 /** @brief 先校验，候选身份只能用于重新登录。旧队头保留到当前会话收到确认。 */
-void CloudClient::update_identity(Runtime &rt)
+void SessionClient::update_identity(Runtime &rt)
 {
 	if (cfg.reload_seconds && rt.time_ms() >= next_check) {
 		next_check = rt.time_ms() + cfg.reload_seconds * 1000U;
@@ -177,7 +184,7 @@ void CloudClient::update_identity(Runtime &rt)
 	blocked = unavailable;
 }
 
-void CloudClient::offline(Runtime &rt)
+void SessionClient::offline(Runtime &rt)
 {
 	++failures;
 	rollback();
@@ -188,9 +195,9 @@ void CloudClient::offline(Runtime &rt)
 	backoff = std::min<Millis>(30000, backoff * 2);
 }
 
-void CloudClient::update(Runtime &rt)
+void SessionClient::update(Runtime &rt)
 {
-	if (!rt.network_ready()) {
+	if (!rt.transport_ready()) {
 		if (!asleep) {
 			reset();
 			asleep = true;
@@ -198,7 +205,9 @@ void CloudClient::update(Runtime &rt)
 		return;
 	}
 	asleep = false;
-	update_identity(rt);
+	if (active) {
+		update_identity(rt);
+	}
 	if (blocked) {
 		return;
 	}
@@ -209,19 +218,19 @@ void CloudClient::update(Runtime &rt)
 		if (reply->outcome != Outcome::accepted) {
 			if (reply->outcome == Outcome::rejected) {
 				++rejected;
-				if (reply->kind == CloudKind::upload) {
+				if (reply->kind == MessageKind::upload) {
 					continue; // 交给已有的 3 秒 ACK 超时和重试逻辑。
 				}
 			}
 			offline(rt);
 			continue;
 		}
-		if ((reply->kind == CloudKind::login && !rt.login()) ||
-		    (reply->kind == CloudKind::upload && !rt.ack(reply->sequence))) {
+		if ((reply->kind == MessageKind::login && !rt.login()) ||
+		    (reply->kind == MessageKind::upload && !rt.ack(reply->sequence))) {
 			++rejected;
 			continue;
 		}
-		if (candidate && reply->kind == CloudKind::login) {
+		if (candidate && reply->kind == MessageKind::login) {
 			active = std::move(candidate);
 			reload_state = "applied";
 			++generation;
@@ -235,10 +244,10 @@ void CloudClient::update(Runtime &rt)
 }
 
 /** @brief 在本轮 NvM 提交完成后投递。休眠期间不接受新请求。 */
-void CloudClient::flush(Runtime &rt)
+void SessionClient::flush(Runtime &rt)
 {
 	auto request = rt.take_request();
-	if (!request || !rt.network_ready() || blocked || (candidate && request->kind != CloudKind::login)) {
+	if (!request || !rt.transport_ready() || blocked || (candidate && request->kind != MessageKind::login)) {
 		return;
 	}
 	if (!jobs.push({Action::send, epoch.load(), candidate ? candidate : active, std::move(request)})) {
@@ -246,8 +255,11 @@ void CloudClient::flush(Runtime &rt)
 	}
 }
 
-std::string CloudClient::certificate_status() const
+std::string SessionClient::certificate_status() const
 {
+	if (!active) {
+		return "CERT state=DISABLED";
+	}
 	const auto now = std::time(nullptr);
 	const auto left = active->valid(now) ? active->expires - now : 0;
 	const auto state = !left ? "INVALID" : (left <= 30 * 86400 ? "EXPIRING" : "VALID");
@@ -256,9 +268,10 @@ std::string CloudClient::certificate_status() const
 	       " failures=" + std::to_string(reload_failures);
 }
 
-std::string CloudClient::status() const
+std::string SessionClient::status() const
 {
-	return std::string("CLOUD transport=") + (cfg.protocol == Protocol::https ? "https" : "mqtts") +
+	const auto name = cfg.protocol == Protocol::https ? "https" : cfg.protocol == Protocol::mqtts ? "mqtts" : "ble";
+	return std::string("transport=") + name +
 		" confirmed=" + std::to_string(confirmed) + " rejected=" + std::to_string(rejected) +
 		" failures=" + std::to_string(failures);
 }
