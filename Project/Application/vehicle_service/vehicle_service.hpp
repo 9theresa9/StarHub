@@ -1,5 +1,6 @@
 #pragma once
 #include "RTE/ports.hpp"
+#include <string>
 
 namespace cp::asw {
 struct Vehicle {
@@ -8,7 +9,9 @@ struct Vehicle {
 	Millis elapsed = 0, driving_ms = 0, idle_ms = 0;
 	int max_speed = 0;
 	unsigned overspeeds = 0;
+	std::string event_record(Event event, Millis now, Mode mode, unsigned active_faults) const;
 	void invalidate();
+	void invalidate(const SignalMask &roles);
 	std::optional<bool> inside;
 	void receive(Sample sample, Millis now, Outputs &out);
 	void locate(Position fix, Millis now, Outputs &out);

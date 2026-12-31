@@ -3,27 +3,40 @@
 #include <utility>
 
 namespace cp::asw {
+/** @brief 查询当前远程命令授权等级。
+ * @return 生命周期静态的状态名称
+ */
 std::string_view CommandService::name() const
 {
 	switch (policy) {
 		case CommandPolicy::read:
+		{
 			return "read";
+		}
+
 		case CommandPolicy::manage:
+		{
 			return "manage";
+		}
+
 		case CommandPolicy::bench:
+		{
 			return "bench";
+		}
+
 		default:
+		{
 			return "disabled";
+		}
 	}
 }
 
-static bool parked(Conditions state, const VehicleData &vehicle)
-{
-	return state.connected && state.mode == Mode::parked && state.power_ok && !state.sos &&
-		!vehicle.moving && !vehicle.impact && vehicle.speed.value_or(0) == 0;
-}
-
-Command CommandService::authorize(std::string_view text, Conditions state, const VehicleData &vehicle) const
+/** @brief 使用统一条件快照校验操作和权限，取消请求无需再次满足升级条件。
+ * @param[in] text 完整的业务命令
+ * @param[in] state RTE 在事件边界采集的条件
+ * @return 类型化操作或拒绝原因
+ */
+Command CommandService::authorize(std::string_view text, Conditions state) const
 {
 	if (policy == CommandPolicy::disabled || !state.connected || state.mode == Mode::sleep) {
 		return {Operation::denied};
@@ -44,7 +57,7 @@ Command CommandService::authorize(std::string_view text, Conditions state, const
 	if (text == "OTA CANCEL") {
 		return {Operation::cancel};
 	}
-	if (!parked(state, vehicle)) {
+	if (!state.stopped()) {
 		return {Operation::denied};
 	}
 	constexpr std::string_view prefix = "SET REPORT_MS ";
@@ -60,7 +73,7 @@ Command CommandService::authorize(std::string_view text, Conditions state, const
 	}
 	// 管理模式的升级必须有有效的零车速观测。仅独立台架允许省略车速输入。
 	if ((text == "OTA BEGIN" || text == "OTA READY") &&
-	    policy != CommandPolicy::bench && !vehicle.speed.has_value()) {
+	    !state.update_allowed()) {
 		return {Operation::denied};
 	}
 	if (text == "OTA BEGIN") {
@@ -75,9 +88,13 @@ Command CommandService::authorize(std::string_view text, Conditions state, const
 	return {Operation::denied};
 }
 
-void CommandService::run(Millis now, Conditions state, const VehicleData &vehicle)
+/** @brief 超时、断开或驶离驻车状态时结束模拟寻车。
+ * @param[in] now 单调毫秒
+ * @param[in] state 本轮车辆条件
+ */
+void CommandService::run(Millis now, Conditions state)
 {
-	if (find_until && (now >= find_until || !parked(state, vehicle))) {
+	if (find_until && (now >= find_until || !state.connected || !state.stopped())) {
 		find_until = 0;
 	}
 }

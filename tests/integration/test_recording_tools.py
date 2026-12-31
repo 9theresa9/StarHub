@@ -6,7 +6,7 @@ import socket
 import stat
 import sys
 import tempfile
-import threading
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 
 import can
@@ -92,24 +92,32 @@ class Logs(unittest.TestCase):
             client_key.write_private_key_file(str(private))
             filename = "ncu-event-123-1-impact.csv.gz"
 
-            def serve():
+            listener.settimeout(5)
+
+            def serve(reject_host):
                 conn, _ = listener.accept()
                 with paramiko.Transport(conn) as transport:
                     transport.add_server_key(server_key)
                     transport.set_subsystem_handler("sftp", paramiko.SFTPServer, Files)
-                    transport.start_server(server=Server(client_key))
+                    try:
+                        transport.start_server(server=Server(client_key))
+                    except (ConnectionResetError, EOFError):
+                        # The client closes the handshake on an untrusted server key.
+                        if not reject_host:
+                            raise
+                        return
                     transport.join(timeout=10)
+                    self.assertFalse(transport.is_alive())
 
             def attempt(directory, expected):
-                thread = threading.Thread(target=serve, daemon=True)
-                thread.start()
                 output = root / (directory + ".csv.gz")
-                try:
-                    fetch(host, port, "reader", private, known, f"/{directory}/{filename}", output)
-                finally:
-                    thread.join(timeout=3)
-                    self.assertFalse(thread.is_alive())
-                    self.assertEqual(output.exists(), expected)
+                with ThreadPoolExecutor(max_workers=1) as worker:
+                    server = worker.submit(serve, directory == "unknown")
+                    try:
+                        fetch(host, port, "reader", private, known, f"/{directory}/{filename}", output)
+                    finally:
+                        server.result(timeout=3)
+                        self.assertEqual(output.exists(), expected)
 
             known.write_text("")
             with self.assertRaises(paramiko.SSHException):

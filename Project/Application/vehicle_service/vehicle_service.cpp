@@ -3,7 +3,11 @@
 #include <limits>
 
 namespace cp::asw {
-/** @brief 处理 COM 解码后的物理量，拒绝无效样本并撤销旧值。 */
+/** @brief 处理 COM 解码后的物理量，拒绝无效样本并撤销旧值。
+ * @param[in] sample 车型角色、物理值及有效期
+ * @param[in] now 观测时刻，单调毫秒
+ * @param[in,out] out 业务与诊断输出
+ */
 void Vehicle::receive(Sample sample, Millis now, Outputs &out)
 {
 	const auto [signal, value, flags, timeout] = sample;
@@ -50,6 +54,9 @@ void Vehicle::receive(Sample sample, Millis now, Outputs &out)
 	}
 }
 
+/** @brief 开始新行程，重置积分起点及超速锁存。
+ * @param[in] now 点火时刻，单调毫秒
+ */
 void Vehicle::start_trip(Millis now)
 {
 	++trip;
@@ -60,7 +67,11 @@ void Vehicle::start_trip(Millis now)
 	high_latched = false;
 }
 
-/** @brief 积分区间截断至车速失效时刻，单位 0.01 km/h 乘毫秒。 */
+/** @brief 积分区间截断至车速失效时刻，单位 0.01 km/h 乘毫秒。
+ * @param[in] now 单调毫秒
+ * @param[in] mode 当前电源模式
+ * @param[in,out] out 业务与诊断输出
+ */
 void Vehicle::run(Millis now, Mode mode, Outputs &out)
 {
 	if (mode == Mode::driving) {
@@ -96,13 +107,16 @@ void Vehicle::run(Millis now, Mode mode, Outputs &out)
 		}
 	}
 	auto expire = [&](auto &value, Millis until, Fault fault) {
-		if (value && now >= until) {
+		if (value && quality(true, until, true, now) == SignalQuality::stale) {
 			value.reset();
 			out.report(fault, true);
 		}
 	};
 	expire(data.speed, speed_until, Fault::speed_timeout);
 	expire(data.soc, soc_until, Fault::battery_timeout);
+	if (!data.soc) {
+		data.alarms = 0;
+	}
 	expire(data.charge, charge_until, Fault::charge_timeout);
 	expire(data.fix, fix_until, Fault::gps_timeout);
 	if (!data.fix) {
@@ -110,16 +124,38 @@ void Vehicle::run(Millis now, Mode mode, Outputs &out)
 	}
 }
 
+/** @brief 撤销离线来源的采样，不影响其他通道和定位。
+ * @param[in] roles 按业务角色索引的失效掩码
+ */
+void Vehicle::invalidate(const SignalMask &roles)
+{
+	if (roles[static_cast<unsigned>(Signal::speed)]) {
+		data.speed.reset();
+		speed_until = 0;
+		high_at = 0;
+		high_latched = false;
+	}
+	if (roles[static_cast<unsigned>(Signal::battery)]) {
+		data.soc.reset();
+		data.alarms = 0;
+	}
+	if (roles[static_cast<unsigned>(Signal::charging)]) {
+		data.charge.reset();
+	}
+}
+
+/** @brief 休眠时清除全部车辆和定位样本。 */
 void Vehicle::invalidate()
 {
-	data.speed.reset();
-	data.soc.reset();
-	data.charge.reset();
-	data.alarms = 0;
+	invalidate({true, true, true});
 	data.fix.reset();
 	inside.reset();
 }
 
+/** @brief 按加速度模长区分运动变化与撞击边沿，同轮撞击优先。
+ * @param[in] sample 三轴加速度，单位 mg
+ * @param[in,out] out 事件发布端口
+ */
 void Vehicle::motion(Acceleration sample, Outputs &out)
 {
 	auto square = [](int n) { return std::int64_t{n} * n; };
@@ -135,6 +171,10 @@ void Vehicle::motion(Acceleration sample, Outputs &out)
 	}
 }
 
+/** @brief 更新供电观测并发布越界事件。
+ * @param[in] mv 电源电压，单位毫伏
+ * @param[in,out] out 供电诊断与业务事件端口
+ */
 void Vehicle::supply(int mv, Outputs &out)
 {
 	data.millivolts = mv;

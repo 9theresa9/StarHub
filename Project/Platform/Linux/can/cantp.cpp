@@ -5,27 +5,33 @@
 #include <charconv>
 #include <linux/can.h>
 #include <linux/can/isotp.h>
-#include <net/if.h>
 #include <stdexcept>
 #include <sys/socket.h>
 
 namespace cp::host {
-/** @brief 仅在原始套接字已经验证为虚拟总线的 vcan0 上绑定台架物理寻址。 */
-void bind_isotp(int fd)
+/** @brief 在已验证的虚拟通道上绑定台架物理寻址。
+ * @param[in] fd ISO-TP 套接字
+ * @param[in] index 已校验的接口编号
+ * @param[in] link 本地诊断寻址参数
+ */
+void bind_isotp(int fd, int index, const bsw::LocalDiagnostic &link)
 {
-	const auto index = if_nametoindex("vcan0");
-	if (!index || index > INT32_MAX) {
+	if (index <= 0) {
 		throw std::runtime_error("missing ISO-TP bus");
 	}
 	sockaddr_can address{};
 	address.can_family = AF_CAN;
-	address.can_ifindex = static_cast<int>(index);
-	address.can_addr.tp.rx_id = tp_request;
-	address.can_addr.tp.tx_id = tp_response;
+	address.can_ifindex = index;
+	address.can_addr.tp.rx_id = link.request;
+	address.can_addr.tp.tx_id = link.response;
 	check(bind(fd, reinterpret_cast<sockaddr *>(&address), sizeof(address)));
 }
 
-/** @brief 分段、流控和序号校验交给内核，每次就绪处理一个完整 PDU。 */
+/** @brief 分段、流控和序号校验交给内核，每次就绪处理一个完整 PDU。
+ * @param[in] fd 已绑定的 ISO-TP 描述符
+ * @param[in,out] runtime 本地诊断会话入口
+ * @return 长度异常、读写错误时返回假
+ */
 bool dispatch_isotp(int fd, Runtime &runtime)
 {
 	std::array<unsigned char, 128> buffer{};

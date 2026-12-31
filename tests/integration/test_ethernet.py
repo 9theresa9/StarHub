@@ -62,21 +62,21 @@ def tag(key, nonce, data_id, frame):
     return hmac.new(key, data, hashlib.sha512).digest()[:32]
 
 
-def request(key, nonce, counter, fresh, bad_crc=False):
-    block = bytearray(protect(0x5101, counter, bytes([1])))
+def request(key, nonce, counter, fresh, bad_crc=False, data_id=0x5101):
+    block = bytearray(protect(data_id, counter, bytes([1])))
     if bad_crc:
         block[0] ^= 1
     frame = some(2, 44) + block + struct.pack(">Q", fresh)
-    return frame + tag(key, nonce, 0x5101, frame)
+    return frame + tag(key, nonce, data_id, frame)
 
 
-def snapshot(sock, key, nonce, counter, fresh):
+def snapshot(sock, key, nonce, counter, fresh, data_id=0x5102):
     frame = receive(sock)
     assert frame[:16] == some(2, 53, True)
-    assert frame[-32:] == tag(key, nonce, 0x5102, frame[:-32])
+    assert frame[-32:] == tag(key, nonce, data_id, frame[:-32])
     assert frame[-40:-32] == struct.pack(">Q", fresh)
     data = frame[19:29]
-    assert frame[16:29] == protect(0x5102, counter, data)
+    assert frame[16:29] == protect(data_id, counter, data)
     return struct.unpack(">HBBHI", data)
 
 
@@ -151,6 +151,36 @@ class Ethernet(unittest.TestCase):
                 check_offer(probe.recv(128), "127.0.0.1", self.port, sequence)
             self.assertIn("offers=2 sd_drops=2", send(peer, "ETH"))
 
+    def test_loopback_subscription(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            sd = str(probe.getsockname()[1])
+        run("", 1, NCU_BACKEND="service", NCU_SD_TTL_SEC="1", **self.options)
+        options = dict(self.options, NCU_SD_PORT=sd, NCU_SD_EVENTGROUP="2", NCU_SD_TTL_SEC="3")
+        run("", 1, NCU_BACKEND="service", NCU_SD_EVENT="32769", NCU_SD_HEARTBEAT_MS="99", **options)
+        run("", 1, NCU_BACKEND="service", **options)
+        run("", 1, NCU_BACKEND="service", NCU_SD_EVENT="100", **options)
+        with service(**options, NCU_SD_EVENT="32769") as peer, socket.socket(
+                socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("127.0.0.1", int(sd)))
+            probe.settimeout(3)
+            query = bytes.fromhex("ffff8100 00000030 00000001 01010200 c0000000 00000010 "
+                                  "06000010 51000001 01000003 00030002 0000000c 00090400 7f000001 0011")
+            endpoint = struct.pack(">H", probe.getsockname()[1])
+            probe.send(query + b"\x00\x01")
+            probe.send(query + endpoint)
+            self.assertEqual(probe.recv(128), bytes.fromhex(
+                "ffff8100 00000024 00000001 01010200 c0000000 00000010 "
+                "07000000 51000001 01000003 00030002 00000000"))
+            self.assertEqual(probe.recv(128), bytes.fromhex("51008001 00000008 00000001 01010200"))
+            self.assertIn("sd_drops=1 subscribed=1", send(peer, "ETH"))
+            stop = bytearray(query + endpoint)
+            stop[11], stop[35] = 2, 0
+            probe.send(stop)
+            probe.send(find_service)
+            check_offer(probe.recv(128), "127.0.0.1", self.port, 2)
+            self.assertIn("subscribed=0", send(peer, "ETH"))
+
     def test_pipeline_and_recovery(self):
         with service(**self.options) as peer:
             with connect(self.port) as sock:
@@ -199,6 +229,16 @@ class Ethernet(unittest.TestCase):
             sock.settimeout(8)
             self.assertEqual(sock.recv(1), b"")
 
+    def test_protection_ids(self):
+        options = dict(self.options, NCU_REQUEST_DATA_ID="22001")
+        run("", 1, NCU_BACKEND="service", **options)
+        run("", 1, NCU_BACKEND="service", NCU_RESPONSE_DATA_ID="22001", **options)
+        with service(NCU_RESPONSE_DATA_ID="22002", **options) as peer, connect(self.port) as sock:
+            nonce = hello(sock)
+            sock.sendall(request(self.key, nonce, 0, 1) + request(self.key, nonce, 0, 1, data_id=22001))
+            snapshot(sock, self.key, nonce, 0, 1, data_id=22002)
+            self.assertIn("served=1 invalid=0 auth=1", send(peer, "ETH"))
+
     def test_rotation_and_restart(self):
         with service(**self.options) as peer:
             with connect(self.port) as sock:
@@ -224,6 +264,20 @@ class Ethernet(unittest.TestCase):
             sock.sendall(valid + request(new, challenge, 0, 1))
             snapshot(sock, new, challenge, 0, 1)
             self.assertIn("served=1 invalid=0 auth=1", send(peer, "ETH"))
+
+    def test_configurable_addresses(self):
+        run("", 1, NCU_BACKEND="service", NCU_DOIP_ENTITY="4100")
+        run("", 1, NCU_BACKEND="service", NCU_DOIP_PORT=self.port, NCU_DOIP_TESTER="4096")
+        with service(NCU_DOIP_PORT=self.port, NCU_DOIP_TESTER="3600", NCU_DOIP_ENTITY="4100"):
+            with connect(self.port) as sock:
+                sock.sendall(doip(5, "0e10 00 00000000") + doip(0x8001, "0e10 1004 22f186"))
+                self.assertEqual(receive(sock), doip(6, "0e10 1004 10 00000000"))
+                self.assertEqual(receive(sock), doip(0x8002, "1004 0e10 00"))
+                self.assertEqual(receive(sock), doip(0x8001, "1004 0e10 62f18601"))
+        with service(**self.options, NCU_SOMEIP_SERVICE="20993"):
+            with connect(self.port) as sock:
+                sock.sendall(bytes.fromhex("5201") + some(1, 0)[2:])
+                self.assertEqual(receive(sock)[:16], bytes.fromhex("5201") + some(1, 16, True)[2:])
 
     def test_doip_isolation_and_framing(self):
         with service(NCU_DOIP_PORT=self.port) as peer:

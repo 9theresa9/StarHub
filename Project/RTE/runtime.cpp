@@ -1,136 +1,152 @@
 #include "RTE/runtime.hpp"
-#include "BSW/Communication/com.hpp"
-#include <stdexcept>
 #include <utility>
 
 namespace cp {
+/** @brief 组装产品 RTE，调用方持有持久状态。
+ * @param[in,out] state 经存储层恢复的 NvM 块
+ * @param[in] verifier 回放模式使用的同步验签端口
+ */
 Runtime::Runtime(bsw::NvM &state, std::function<bool()> verifier)
-	: verify_image(std::move(verifier)), memory(state)
+	: updates(std::move(verifier)), faults(state), memory(state)
 {
-	if (!bsw::valid(bsw::profile())) {
-		throw std::runtime_error("invalid vehicle profile");
-	}
-	dem.restore(memory.diagnostics);
+	path.on_loss([this](char bus) { invalidate_vehicle(bus); });
+	path.on_tx_fault([this](bool active) { report(Fault::tx, active); });
 }
 
+/** @brief 合并当前电源、故障、紧急呼叫及会话条件。
+ * @return 同一轮业务授权使用的条件快照
+ */
 Conditions Runtime::conditions() const
 {
-	return {power.mode, emergency.pending, !power.protected_supply && !(dem.active() & static_cast<unsigned>(Fault::supply)),
-		telematics.session == Session::online};
+	return {power.mode, emergency.pending, !power.protected_supply && !(faults.diagnostics().active() & static_cast<unsigned>(Fault::supply)),
+		session.state().session == Session::online,
+		!vehicle.data.moving && !vehicle.data.impact && vehicle.data.speed.value_or(0) == 0,
+		(require_speed || commands.policy == CommandPolicy::manage) && !vehicle.data.speed};
 }
 
+/** @brief 在同一时刻采样故障上下文。
+ * @param[in] fault 故障位
+ * @param[in] active 当前状态
+ */
 void Runtime::report(Fault fault, bool active)
 {
-	if (active != ((dem.active() & static_cast<unsigned>(fault)) != 0)) {
-		journal.append(now, fault, active);
-		if (fault_sink) {
-			fault_sink(now, fault, active);
-		}
-	}
 	const auto &data = vehicle.data;
-	if (dem.set(fault, active, {now, static_cast<unsigned>(power.mode), data.millivolts,
-				     data.speed.value_or(-1), data.soc.value_or(-1)})) {
-		save_diagnostics();
-	}
+	faults.report(fault, active, {
+		.time_ms = time_ms(),
+		.mode = static_cast<unsigned>(power.mode),
+		.supply_mv = data.millivolts,
+		.speed = data.speed.value_or(-1),
+		.soc = data.soc.value_or(-1)
+	});
 }
 
-void Runtime::save_diagnostics()
+/** @brief 在事件边界切换版本，拒绝改变已绑定资源的候选表。
+ * @param[in,out] plan 维护线程已校验且分配完毕的切换计划
+ * @return 版本前进且接线一致时为真
+ */
+bool Runtime::reload_routes(bsw::PduR::Prepared &&plan)
 {
-	memory.diagnostics = dem.encode();
-	memory.changed = true;
+	if (!path.routes().compatible(plan.table)) {
+		return false;
+	}
+	path.install(std::move(plan));
+	return true;
 }
 
+/** @brief 连接非阻塞发送端口。
+ * @param[in] transmit 平台提供的收发回调
+ */
 void Runtime::set_transmitter(std::function<bool(const bsw::Frame &)> transmit)
 {
-	router.transmit = std::move(transmit);
+	path.set_transmitter(std::move(transmit));
 }
 
+/** @brief 申请切换功能组，不绕过电源和总线控制。
+ * @param[in] name 组名
+ * @param[in] enabled 期望开关
+ * @return 已知功能组返回真
+ */
 bool Runtime::route_group(std::string_view name, bool enabled)
 {
 	return power.request_group(name, enabled);
 }
 
+/** @brief 设置台架发送可用性。
+ * @param[in] online 为假时模拟发送失败
+ */
 void Runtime::set_tx_online(bool online)
 {
-	router.online = online;
+	path.set_tx_online(online);
 }
 
-/** @brief 时间只能前进。处理到期事项后才接受同一时刻的外部输入。 */
+/** @brief 到期任务先于相同时刻的外部输入。
+ * @param[in] time 启动以来的毫秒数
+ */
 void Runtime::advance(Millis time)
 {
-	if (time < now || time > UINT64_MAX - 60000) {
-		throw std::runtime_error("invalid scheduler time");
+	if (schedule.advance(time)) {
+		dispatch();
 	}
-	now = time;
-	dispatch();
 }
 
-std::optional<SessionRequest> Runtime::take_request()
+/** @brief 在通信客户端消费结果前更新链路状态。
+ * @param[in] sample 调制解调器最新报告
+ */
+void Runtime::radio(Radio sample)
 {
-	return std::exchange(request_out, std::nullopt);
+	network.observe(sample, time_ms());
+	run_network();
 }
 
-void Runtime::dispatch()
+/** @brief 仅推进无线网络及关联的会话链路。 */
+void Runtime::run_network()
 {
-	if (bus_a.advance(now)) {
-		report(Fault::bus_a, false);
-	}
-	if (bus_b.advance(now)) {
-		report(Fault::bus_b, false);
-	}
-	vehicle.run(now, power.mode, *this);
-	if (upgrade.run(now, conditions())) {
-		power.wake(now);
-	}
-	if (power.run(now, emergency.pending || upgrade.state != Update::idle, telematics.outstanding.has_value())) {
-		vehicle.invalidate();
-		if (router.database) {
-			router.database->invalidate();
+	if (network.enabled) {
+		network.run(time_ms(), awake());
+		if (session.needs_link() && !network.connected) {
+			session.link(false, time_ms());
+		} else if (session.needs_link() && !session.enabled()) {
+			session.link(true, time_ms());
 		}
-		request_out.reset();
-		telematics.link(false, now);
+	}
+}
+
+/** @brief 到期转发和总线恢复优先，纯路由输入可省略同毫秒的业务遍历。
+ * @param[in] scope 调用者要求的最小调度范围
+ */
+void Runtime::dispatch(RunScope scope)
+{
+	const auto restored = path.advance(time_ms(), power.routing());
+	for (std::size_t i = 0; i < restored.size(); ++i) {
+		if (restored[i]) {
+			report(bus_faults[i], false);
+		}
+	}
+	if (schedule.release(scope)) {
+		run_product();
+	}
+}
+
+/** @brief 顺序调度车辆、电源、升级、业务和通信，保持单写者语义。 */
+void Runtime::run_product()
+{
+	vehicle.run(time_ms(), power.mode, *this);
+	if (updates.run(time_ms(), conditions())) {
+		power.wake(time_ms());
+	}
+	if (power.run(time_ms(), emergency.pending || updates.state().state != Update::idle, session.state().outstanding.has_value())) {
+		vehicle.invalidate();
+		path.invalidate();
+		session.link(false, time_ms());
 	}
 	if (peripheral.enabled) {
-		peripheral.run(now, awake());
+		peripheral.run(time_ms(), awake());
 	}
-	if (network.enabled) {
-		network.run(now, awake());
-		if (requires_network && !network.connected) {
-			telematics.link(false, now);
-			request_out.reset();
-		} else if (requires_network && !transport_enabled) {
-			telematics.link(true, now);
-		}
-	}
-	if (power.mode == Mode::driving && now >= next_report) {
+	run_network();
+	if (schedule.due(power.mode, memory.report_ms)) {
 		publish(Event::periodic);
-		next_report = now + memory.report_ms;
 	}
-	commands.run(now, conditions(), vehicle.data);
-	std::optional<std::uint64_t> seq;
-	if (!memory.pending.empty()) {
-		seq = memory.pending.front().seq;
-	}
-	auto tx = telematics.run(now, seq, *this);
-	if (transport_enabled) {
-		if (tx.login) {
-			request_out = SessionRequest{MessageKind::login};
-		} else if (tx.upload) {
-			request_out = SessionRequest{MessageKind::upload, seq.value(), tx.retry, memory.pending.front().text};
-		} else if (tx.heartbeat && !request_out) {
-			request_out = SessionRequest{MessageKind::heartbeat};
-		}
-		return;
-	}
-	if (tx.login) {
-		output.emplace_back("LOGIN");
-	}
-	if (tx.heartbeat) {
-		output.emplace_back("HEARTBEAT");
-	}
-	if (tx.upload) {
-		output.push_back("UPLOAD seq=" + std::to_string(seq.value()) +
-			" retry=" + std::to_string(tx.retry) + " " + memory.pending.front().text);
-	}
+	commands.run(time_ms(), conditions());
+	session.run(time_ms(), memory, *this, output);
 }
 }

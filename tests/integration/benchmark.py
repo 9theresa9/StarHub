@@ -18,7 +18,12 @@ def replay(program):
     elapsed = time.perf_counter() - start
     assert not result.stderr and b"rx=300000 " in result.stdout
     assert result.stdout.count(b"TX B 125#FF00") == 100000
-    return 300000 / elapsed, result.stdout
+    # Only the final status line may have extra zero-valued acquisition counters.
+    output = result.stdout
+    suffix = b" observed=0 decode_errors=0\n"
+    if output.endswith(suffix):
+        output = output[:-len(suffix)] + b"\n"
+    return 300000 / elapsed, output
 
 
 def someip(program, width=1):

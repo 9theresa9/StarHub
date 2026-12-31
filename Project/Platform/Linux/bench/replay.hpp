@@ -1,7 +1,7 @@
 #pragma once
+#include "BSW/Storage/checkpoint_port.hpp"
 
 namespace cp { class Runtime; }
 namespace cp::host {
-class Storage;
-int replay(Runtime &rt, Storage &storage);
+int replay(Runtime &rt, bsw::CheckpointPort &storage);
 }

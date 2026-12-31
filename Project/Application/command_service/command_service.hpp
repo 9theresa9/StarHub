@@ -19,9 +19,9 @@ public:
 	CommandPolicy policy = CommandPolicy::disabled;
 	std::uint64_t denied = 0;
 	std::string_view name() const;
-	Command authorize(std::string_view text, Conditions state, const VehicleData &vehicle) const;
+	Command authorize(std::string_view text, Conditions state) const;
 	void find(Millis now) { find_until = now + 5000; }
 	bool finding() const { return find_until != 0; }
-	void run(Millis now, Conditions state, const VehicleData &vehicle);
+	void run(Millis now, Conditions state);
 };
 }

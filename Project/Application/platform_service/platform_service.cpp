@@ -1,6 +1,10 @@
 #include "Application/platform_service/platform_service.hpp"
 
 namespace cp::asw {
+/** @brief 仅在链路边沿切换会话，撤销上一连接的在途请求。
+ * @param[in] up 链路可用标志
+ * @param[in] now 单调毫秒
+ */
 void Telematics::link(bool up, Millis now)
 {
 	if (up == (session != Session::offline)) {
@@ -12,6 +16,10 @@ void Telematics::link(bool up, Millis now)
 	attempts = 0;
 }
 
+/** @brief 消费登录回执并设置第一次心跳期限。
+ * @param[in] now 单调毫秒
+ * @return 本次进入在线态时为真
+ */
 bool Telematics::authenticated(Millis now)
 {
 	if (session != Session::login) {
@@ -22,6 +30,11 @@ bool Telematics::authenticated(Millis now)
 	return true;
 }
 
+/** @brief 核对当前在线会话的在途序号，成功后撤销确认超时故障。
+ * @param[in] seq 对端确认的记录序号
+ * @param[in,out] out 诊断事件端口
+ * @return 回执对应本次上传时为真
+ */
 bool Telematics::acknowledge(std::uint64_t seq, Outputs &out)
 {
 	if (!outstanding || *outstanding != seq || session != Session::online) {

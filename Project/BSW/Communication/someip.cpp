@@ -1,9 +1,13 @@
 #include "BSW/Communication/someip.hpp"
 
 namespace cp::bsw {
-static constexpr std::uint16_t request_id = 0x5101, response_id = 0x5102;
 static constexpr unsigned header_size = 16, freshness_size = 8;
 
+/** @brief 构造应答头并回显当前请求标识。
+ * @param[out] out 有界发送缓冲
+ * @param[in] frame 已校验的请求
+ * @param[in] length 应答载荷字节数
+ */
 static void response(Writer &out, View frame, std::size_t length)
 {
 	append_be(out, read_be(frame.first(4)), 4);
@@ -12,6 +16,13 @@ static void response(Writer &out, View frame, std::size_t length)
 	append_be(out, 0x01018000, 4);
 }
 
+/** @brief 校验台架请求并返回挑战或认证快照。
+ * @param[out] out 当前连接的有界响应缓冲区
+ * @param[in] frame 已完成 TCP 拆包的单条报文
+ * @param[in] key 当前活动密钥
+ * @param[in] data 单个调度时刻的车辆快照
+ * @param[in,out] stats 协议计数，认证失败不回包
+ */
 void SomeIp::request(Writer &out, View frame, const Key &key, const Snapshot &data, EthernetStats &stats)
 {
 	if (frame.size() < header_size || read_be(frame.first(2)) != service_id ||
@@ -47,11 +58,34 @@ void SomeIp::request(Writer &out, View frame, const Key &key, const Snapshot &da
 		return;
 	}
 	switch (receiver.check(block, request_id)) {
-	case Profile5::Result::crc: ++stats.crc; return;
-	case Profile5::Result::repeat: ++stats.repeat; return;
-	case Profile5::Result::sequence: ++stats.sequence; return;
-	case Profile5::Result::gap: ++stats.gaps; break;
-	case Profile5::Result::ok: break;
+		case Profile5::Result::crc:
+		{
+			++stats.crc;
+			return;
+		}
+
+		case Profile5::Result::repeat:
+		{
+			++stats.repeat;
+			return;
+		}
+
+		case Profile5::Result::sequence:
+		{
+			++stats.sequence;
+			return;
+		}
+
+		case Profile5::Result::gap:
+		{
+			++stats.gaps;
+			break;
+		}
+
+		case Profile5::Result::ok:
+		{
+			break;
+		}
 	}
 	freshness = next;
 	constexpr unsigned block_size = 13;

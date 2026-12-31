@@ -1,8 +1,8 @@
 #include "BSW/Diagnostics/doip.hpp"
 
 namespace cp::bsw {
-static constexpr std::uint16_t tester = 0x0e00, entity = 0x1000;
 
+/** @brief 写入协议版本、类型以及不含头部的长度。 */
 static void packet(Writer &out, std::uint16_t type, std::size_t size)
 {
 	append_be(out, 0x02fd, 2);
@@ -10,19 +10,27 @@ static void packet(Writer &out, std::uint16_t type, std::size_t size)
 	append_be(out, size, 4);
 }
 
+/** @brief 拒绝不符合协议头约束的请求。 */
 static void nack(Writer &out, std::uint8_t code)
 {
 	packet(out, 0, 1);
 	out.push_back(code);
 }
 
-static void addressed(Writer &out, std::uint16_t type, std::size_t size, std::uint16_t destination)
+/** @brief 使用本连接的逻辑地址生成带寻址信息的诊断回复。
+ * @param[out] out 连接发送区
+ * @param[in] type 消息类型
+ * @param[in] size 地址之后的字节数
+ * @param[in] destination 测试仪地址
+ */
+void DoIP::addressed(Writer &out, std::uint16_t type, std::size_t size, std::uint16_t destination) const
 {
 	packet(out, type, size + 4);
 	append_be(out, entity, 2);
 	append_be(out, destination, 2);
 }
 
+/** @brief 将二进制诊断载荷转换为 Dcm 接口使用的十六进制文本。 */
 static std::string encode(View pdu)
 {
 	std::string hex;
@@ -33,11 +41,18 @@ static std::string encode(View pdu)
 	return hex;
 }
 
+/** @brief 将 Dcm 返回的单个大写十六进制字符还原为数值。 */
 static unsigned nibble(char digit)
 {
 	return static_cast<unsigned>(digit <= '9' ? digit - '0' : digit - 'A' + 10);
 }
 
+/** @brief 根据连接绑定验证激活和只读诊断请求。
+ * @param[out] out 待发送的完整回复
+ * @param[in] frame 收齐的一条 DoIP 报文
+ * @param[in] dem 故障快照
+ * @param[in] now 单调毫秒
+ */
 void DoIP::request(Writer &out, View frame, const Dem &dem, Millis now)
 {
 	if (frame.size() < 8 || frame[0] != 2 || frame[1] != 0xfd) {

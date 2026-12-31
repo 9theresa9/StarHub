@@ -64,7 +64,7 @@ def exercise(device, battery):
                  DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"]) as peer:
         def wait_for(state):
             for _ in range(200):
-                reply = send(peer, "BLE")
+                reply = send(peer, "PERIPHERAL")
                 if state in reply:
                     return
                 time.sleep(0.05)
@@ -152,7 +152,7 @@ def transport(device, endpoint):
             assert "state=DISABLED" in send(peer, "CERT")
             send(peer, "CERT RELOAD", "REJECTED")
             check_delivery(peer, endpoint.reply, "ble")
-            assert "state=DISABLED" in send(peer, "BLE")
+            assert "state=DISABLED" in send(peer, "PERIPHERAL")
             assert b"POSITION" not in (root / "queue").read_bytes()
             wait_for(peer, "confirmed=3", "COMM", timeout=17)
             device.trusted = False

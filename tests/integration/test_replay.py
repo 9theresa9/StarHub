@@ -127,9 +127,9 @@ class TestReplay(unittest.TestCase):
         self.assertIn(" PERIODIC ", out)
 
     def test_local_services(self):
-        out = replay(LOGIN + "IMU 0 0 4000\nIMU 0 0 4000\nACK 1\nSOS\nDID F189\n"
+        out = replay(LOGIN + "IMU 0 0 4000\nIMU 0 0 4000\nACK 1\nSOS\nUDS 22F189\n"
                      "SELFTEST\nDTC\nREMOTE UNLOCK\nSTATUS")
-        for expected in [" IMPACT ", " SOS ", "SELFTEST PASS", "DID F189", "DTC active=0"]:
+        for expected in [" IMPACT ", " SOS ", "SELFTEST PASS", "UDS 62F1894E43552D484F53542D302E31", "DTC active=0"]:
             self.assertIn(expected, out)
         self.assertEqual(status(out)["denied"], 1)
         self.assertNotIn("TX B", out)

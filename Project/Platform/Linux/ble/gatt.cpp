@@ -106,8 +106,12 @@ public:
 };
 }
 
-std::unique_ptr<Transport> make_gatt(const GattEndpoint &endpoint)
+/** @brief 将统一配置转换为 GATT 端点。
+ * @param[in] config 启动时校验过的传输配置
+ * @return 通信线程独占的 GATT 实例
+ */
+std::unique_ptr<Transport> make_gatt(const CommunicationConfig &config)
 {
-	return std::make_unique<Gatt>(endpoint);
+	return std::make_unique<Gatt>(config.gatt);
 }
 }

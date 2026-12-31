@@ -24,11 +24,14 @@ class Recorder {
 		canfd_frame frame{};
 	};
 	const RecorderConfig cfg;
+	const bool live;
 	Fd directory;
 	Incident incident;
 	std::optional<Fd> input, file;
 	BoundedQueue<Entry, 8192> queue;
 	std::atomic_uint64_t captured{}, written{}, dropped{}, kernel_lost{}, errors{}, rotations{};
+	std::atomic_uint64_t gaps{}, reopens{}, open_errors{};
+	std::atomic_bool capture_online{}, write_failed{};
 	std::uint32_t overflow = 0;
 	std::size_t bytes = 0;
 	int last_index = -1;
@@ -36,8 +39,11 @@ class Recorder {
 	std::string archive;
 	bool finished = false;
 	std::jthread writer, reader;
+	void bench(const bsw::Frame &frame, Millis ms, bool tx);
 	void submit(Entry &entry);
 	bool mark(Trigger reason, Millis time);
+	void open_input();
+	void disconnect_input();
 	void capture(std::stop_token stop);
 	bool receive();
 	void store();
@@ -45,9 +51,8 @@ class Recorder {
 	void rotate();
 public:
 	static std::unique_ptr<Recorder> attach(Runtime &rt, const Settings &settings);
-	Recorder(const RecorderConfig &config, bool live);
+	Recorder(const RecorderConfig &config, bool online);
 	~Recorder();
-	void bench(const bsw::Frame &frame, Millis ms, bool tx);
 	std::string status() const;
 	void finish(Millis time = 0);
 };

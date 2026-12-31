@@ -16,7 +16,13 @@ const EventTable &diagnostic_events()
 		{Fault::charge_timeout,  0xE10009},
 		{Fault::bus_a,           0xE1000A},
 		{Fault::bus_b,           0xE1000B},
-		{Fault::deadline,        0xE1000C}
+		{Fault::deadline,        0xE1000C},
+		{Fault::bus_c,           0xE1000D},
+		{Fault::bus_d,           0xE1000E},
+		{Fault::bus_e,           0xE1000F},
+		{Fault::bus_f,           0xE10010},
+		{Fault::bus_g,           0xE10011},
+		{Fault::bus_h,           0xE10012}
 	}};
 	static_assert([] {
 		unsigned sources = 0;

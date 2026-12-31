@@ -42,9 +42,19 @@ def authenticate():
     return count
 
 
+def resources():
+    row = send(peer, "RESOURCES")
+    assert all(f" {key}=" in row for key in ("peak_rss_kib", "rss_kib", "threads", "open_fds", "cpu_us")), row
+    print(row, flush=True)
+
+
 def inject():
     count = 0
+    next_sample = monotonic() + 5
     while monotonic() < end:
+        if monotonic() >= next_sample:
+            resources()
+            next_sample += 5
         assert "TX B 125#FF00" in send(peer, "CAN A 125#FF00")
         count += 1
     return count
@@ -68,7 +78,7 @@ with tempfile.TemporaryDirectory() as tmp:
             slow.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024)
             slow.sendall(activate + session * 1024 + session[:5])
             assert "HEALTH" in send(peer, "HEALTH")
-        print("Before:", send(peer, "RESOURCES"), flush=True)
+        resources()
         end = monotonic() + duration
         with ThreadPoolExecutor(max_workers=3) as workers:
             tasks = [workers.submit(fn) for fn in (inject, diagnostic, authenticate)]
@@ -79,5 +89,6 @@ with tempfile.TemporaryDirectory() as tmp:
         state = send(peer, "STATUS")
         assert f"rx={can} " in state and f"tx={can} tx_fail=0" in state, state
         print(f"Soak seconds={duration} can={can} doip={uds} someip={secured}")
-        for query in ["SCHED", "HEALTH", "RESOURCES", "ETH"]:
+        resources()
+        for query in ["SCHED", "HEALTH", "METRICS", "ETH"]:
             print(send(peer, query))

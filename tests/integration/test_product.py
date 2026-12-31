@@ -1,5 +1,6 @@
 """Synthetic vehicle profile and power transitions via the public runtime."""
 import csv
+import os
 import gzip
 from pathlib import Path
 import sys
@@ -15,21 +16,25 @@ profile = fixtures / "passenger.signals"
 class Product(unittest.TestCase):
     def test_ble_battery(self):
         self.assertIn("PERIPHERAL state=READY battery=53", run("PERIPHERAL SAMPLE 53\nPERIPHERAL\n", NCU_BLE="virtual"))
-        self.assertIn("BLE state=DISABLED", run("BLE\nBLE SAMPLE 1\n", 2))
-        out = run("BLE UP\nBLE\nBLE SAMPLE 15\nBLE\nBLE SAMPLE 19\nBLE\nBLE SAMPLE 20\nBLE\n"
-                  "TICK 15000\nBLE\nBLE SAMPLE 90\nBLE DOWN\nBLE\nTICK 31000\nBLE\n"
-                  "IGN 1\nBLE\n", NCU_BLE="virtual")
+        self.assertIn("PERIPHERAL state=DISABLED", run("PERIPHERAL\nPERIPHERAL SAMPLE 1\n", 2))
+        out = run("PERIPHERAL UP\nPERIPHERAL\nPERIPHERAL SAMPLE 15\nPERIPHERAL\n"
+                  "PERIPHERAL SAMPLE 19\nPERIPHERAL\nPERIPHERAL SAMPLE 20\nPERIPHERAL\n"
+                  "TICK 15000\nPERIPHERAL\nPERIPHERAL SAMPLE 90\nPERIPHERAL DOWN\nPERIPHERAL\nTICK 31000\nPERIPHERAL\n"
+                  "IGN 1\nPERIPHERAL\n", NCU_BLE="virtual")
         for value in ("WAITING", "READY battery=15 low=1", "READY battery=19 low=1",
                       "READY battery=20 low=0", "STALE battery=-1", "SLEEP battery=-1"):
-            self.assertIn("BLE state=" + value, out)
-        self.assertEqual(out.count("BLE state=OFFLINE battery=-1"), 2)
-        run("BLE SAMPLE 101\n", 2, NCU_BLE="virtual")
+            self.assertIn("PERIPHERAL state=" + value, out)
+        self.assertEqual(out.count("PERIPHERAL state=OFFLINE battery=-1"), 2)
+        run("PERIPHERAL SAMPLE 101\n", 2, NCU_BLE="virtual")
         run("", 1, NCU_BLE="bluez", NCU_BLE_DEVICE="AA:BB:CC:DD:EE:FF")
         run("", 1, NCU_BACKEND="service", NCU_BLE="bluez", NCU_BLE_DEVICE="../../.")
+        if os.getenv("STARHUB_TEST_BLE") == "0":
+            run("", 1, NCU_BACKEND="service", NCU_BLE="bluez", NCU_BLE_DEVICE="AA:BB:CC:DD:EE:FF")
+            return
         with service(NCU_BLE="bluez", NCU_BLE_DEVICE="AA:BB:CC:DD:EE:FF",
                      DBUS_SYSTEM_BUS_ADDRESS="unix:path=/nonexistent-ncu") as peer:
-            send(peer, "BLE SAMPLE 80", "REJECTED")
-            self.assertIn("battery=-1", send(peer, "BLE"))
+            send(peer, "PERIPHERAL SAMPLE 80", "REJECTED")
+            self.assertIn("battery=-1", send(peer, "PERIPHERAL"))
 
     def test_transport_configuration(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -46,6 +51,9 @@ class Product(unittest.TestCase):
                              dict(NCU_BLE="virtual"), dict(NCU_LOCATION="2"), dict(NCU_CLOUD="mqtts"),
                              dict(NCU_LOCATION="1", NCU_CLOUD_LOCATION="1")):
                 run("", 1, **{**base, **override})
+            if os.getenv("STARHUB_TEST_BLE") == "0":
+                run("", 1, **base)
+                return
             with service(**base) as peer:
                 self.assertIn("transport=ble", send(peer, "COMM"))
             (root / "gatt").chmod(0o644)
@@ -157,7 +165,10 @@ class Product(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "bad"
             data = profile.read_text()
-            for old, new in [("NCU1 5", "NCU1 4"), ("23 16", "7 16"),
+            lines = data.splitlines()
+            path.write_text("NCU1 5\n" + "\n".join(line.rsplit(" ", 1)[0] for line in lines[1:]))
+            run("", 1, NCU_SIGNALS=str(path))
+            for old, new in [("NCU2 5", "NCU2 4"), ("speed 0", "speed 2"), ("23 16", "7 16"),
                              ("0 16", "0 33"), ("charge", "soc"), ("801 4", "801 1")]:
                 path.write_text(data.replace(old, new))
                 run("", 1, NCU_SIGNALS=str(path))

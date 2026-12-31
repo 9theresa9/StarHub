@@ -1,6 +1,10 @@
 #pragma once
 #include "Platform/Linux/communication/config.hpp"
 #include "RTE/ports.hpp"
+#include "Config/network.hpp"
+#include "Config/schedule.hpp"
+#include <map>
+#include <memory>
 #include <optional>
 #include <cstdint>
 #include <string>
@@ -14,13 +18,6 @@ struct ImageFiles {
 	std::string public_key;
 };
 
-struct EthernetConfig {
-	std::uint16_t someip = 0, doip = 0;
-	std::string secret;
-	std::uint16_t sd = 0, vlan = 0;
-	std::string interface{};
-};
-
 struct RecorderConfig {
 	std::string folder;
 	std::size_t limit;
@@ -32,6 +29,7 @@ struct ModemConfig {
 	std::string interface, uuid;
 };
 
+class RouteStore;
 struct Settings {
 	CommandPolicy commands = CommandPolicy::disabled;
 	bool virtual_ble = false, battery_sensor = false;
@@ -40,12 +38,15 @@ struct Settings {
 	std::optional<ModemConfig> modem;
 	std::optional<RecorderConfig> recorder;
 	EthernetConfig ethernet;
-	std::optional<unsigned> cpu, rr_priority;
+	std::chrono::milliseconds tick = config::tick, stop_budget = config::stop_budget;
+	std::optional<unsigned> cpu, rr_priority, phc;
 	Backend backend = Backend::replay;
 	bool with_bus = false;
-	bool isotp = false;
+	bool isotp = false, monitor_enabled = false;
 	std::string socket_name = "ncu-tbox";
-	std::optional<std::string> signals;
+	std::map<char, std::string> signals;
+	std::optional<std::string> routes, route_state;
+	std::shared_ptr<RouteStore> route_store;
 	std::optional<std::string> log_dir;
 	std::optional<std::string> outbox;
 	std::optional<std::string> key_file;

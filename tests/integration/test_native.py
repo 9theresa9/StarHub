@@ -12,6 +12,9 @@ import unittest
 
 from host import run, service, send
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import monitor
+
 sys.argv.pop(1)
 
 
@@ -32,6 +35,77 @@ class Native(unittest.TestCase):
         for options in [{"NCU_BACKEND": ""}, {"NCU_OUTBOX": ""},
                         {"NCU_BACKEND": "service", "NCU_SOCKET": ""}]:
             self.assertEqual(run("", 1, **options), "Gateway started. \n")
+
+    def test_retired_interfaces(self):
+        for name in ("NCU_CLOUD", "NCU_CLOUD_LOCATION"):
+            for value in ("", "https" if name == "NCU_CLOUD" else "1"):
+                with self.subTest(name=name, value=value):
+                    run("", 1, **{name: value})
+        for command in ("BLE", "BLE UP", "BLE SAMPLE 50", "DID F189"):
+            with self.subTest(command=command):
+                run(command + "\n", 2, NCU_BLE="virtual")
+        with service(NCU_BLE="virtual") as peer:
+            for command in ("BLE", "BLE SAMPLE 50", "DID F189", "CLOUD"):
+                send(peer, command, "REJECTED")
+            self.assertIn("battery=-1", send(peer, "PERIPHERAL"))
+            self.assertIn("COMM transport=disabled", send(peer, "COMM"))
+            self.assertIn("UDS 62F1894E43552D484F53542D302E31", send(peer, "UDS 22F189"))
+
+    def test_profile(self):
+        profile = self.folder / "service.profile"
+        profile.write_text("NCU_VCAN=0\nNCU_LOG_DIR=" + str(self.folder))
+        with service(NCU_PROFILE=str(profile)) as peer:
+            send(peer, "BAT 8000")
+        self.assertIn("bit=128", (self.folder / "faults.log").read_text())
+        for data in ("NCU_VCAN=yes", "NCU_BACKEN=replay", "NCU_INPUT=gpio:0:1", "NCU_VCAN=1"):
+            profile.write_text(data)
+            run("", 1, NCU_PROFILE=str(profile))
+
+    def test_shared_monitor(self):
+        run("", 1, NCU_MONITOR="1")
+        with service() as peer:
+            send(peer, "MONITOR", "REJECTED")
+        with service(NCU_MONITOR="1", NCU_TICK_MS="10") as peer:
+            page = monitor.attach(peer)
+            self.addCleanup(page.close)
+            with self.assertRaises(TypeError):
+                page[0] = 1
+            for _ in range(12):
+                send(peer, "CAN A 125#0102")
+            for _ in range(100):
+                sample = monitor.snapshot(page)
+                if sample["rx"] == 12:
+                    break
+                time.sleep(0.01)
+            self.assertEqual(sample["tx"], 12)
+            self.assertEqual(sample["stopped"], 0)
+        self.assertEqual(monitor.snapshot(page)["stopped"], 1)
+
+    def test_phc_and_threads(self):
+        run("", 1, NCU_PHC="0")
+        run("", 1, NCU_BACKEND="service", NCU_PHC="256")
+        with service(include_process=True, NCU_PHC="255", NCU_LOG_DIR=str(self.folder)) as (peer, proc):
+            fields = send(peer, "RESOURCES")
+            self.assertIn("open_fds=", fields)
+            self.assertRegex(fields, r"phc=(unavailable|unsupported|sampled|invalid)")
+            expected = {"sh-reactor", "sh-maintain", "sh-log"}
+            for _ in range(100):
+                names = {p.read_text().strip() for p in Path(f"/proc/{proc.pid}/task").glob("*/comm")}
+                if expected <= names:
+                    break
+                time.sleep(0.01)
+            self.assertTrue(expected <= names, names)
+
+    def test_timer_period(self):
+        for ms in ("10", "50"):
+            with service(NCU_TICK_MS=ms) as peer:
+                self.assertIn(f"tick_ms={ms}", send(peer, "SCHED"))
+        for ms in ("9", "51", "10ms"):
+            run("", 1, NCU_BACKEND="service", NCU_TICK_MS=ms)
+        run("", 1, NCU_TICK_MS="10")
+        run("", 1, NCU_STOP_MS="8000")
+        for ms in ("499", "60001", "x"):
+            run("", 1, NCU_BACKEND="service", NCU_STOP_MS=ms)
 
     def test_explicit_ota_options_disable_simulation(self):
         script = "LINK UP\nLOGIN_OK\nOTA BEGIN\nOTA READY\nSTATUS\n"
@@ -100,6 +174,27 @@ class Native(unittest.TestCase):
         self.assertRegex(rows[1], r"^INFO ms=[0-9]+ bit=128 active=0$")
         self.assertEqual(log.stat().st_mode & 0o077, 0)
         self.assertEqual((self.folder / "faults.log.1").stat().st_size, 65536)
+
+    def test_maintenance_audit(self):
+        audit = self.folder / "audit.log"
+        audit.write_bytes(b"x" * 65536)
+        audit.chmod(0o600)
+        routes = self.folder / "private.routes"
+        routes.write_text("VERSION 1\nBUS A vcan0\n")
+        with service(NCU_LOG_DIR=str(self.folder), NCU_ROUTES=str(routes)) as peer:
+            send(peer, "CONFIG RELOAD", "REJECTED")
+            routes.write_text("VERSION 2\nBUS A vcan0\n")
+            send(peer, "CONFIG RELOAD")
+            send(peer, "KEY RELOAD", "REJECTED")
+            send(peer, "CERT RELOAD", "REJECTED")
+        rows = audit.read_text().splitlines()
+        self.assertEqual(len(rows), 4)
+        expected = [("routes", 0), ("routes", 1), ("key", 0), ("certificate_request", 0)]
+        for row, (action, accepted) in zip(rows, expected):
+            level = "INFO" if accepted else "WARN"
+            self.assertRegex(row, rf"^{level} ms=\d+ action={action} accepted={accepted}$")
+        self.assertEqual(audit.stat().st_mode & 0o077, 0)
+        self.assertEqual((self.folder / "audit.log.1").stat().st_size, 65536)
 
     def test_log_errors_are_visible(self):
         log = self.folder / "faults.log"
@@ -326,7 +421,7 @@ class Native(unittest.TestCase):
         self.assertIn("590221E1000121E1000821", result)
         self.assertIn("UDS 590221\nUDS 590121010000", result)
         self.assertEqual(result.count("UDS "), 5)
-        self.assertEqual(len(result.splitlines()[-1].split()[-1]), 6 + 12 * 8)
+        self.assertEqual(len(result.splitlines()[-1].split()[-1]), 6 + 18 * 8)
 
     def test_read_dtc_invalid(self):
         requests = ["19", "1902", "190300", "1904FFFFFF01", "1906E1000402", "197E",
