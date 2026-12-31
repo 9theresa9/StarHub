@@ -1,6 +1,6 @@
-# 仅通过 GitHub Actions 编译
+# 服务器本地开发与正式 CI 验收
 
-StarHub 只用 [Linux NCU](.github/workflows/linux.yml) 构建目标提交。禁止本地编译、配置 CMake 和基于编译器的检查。本地按 [AGENTS.md](AGENTS.md) 运行纯脚本，按 [README](README.md#快速开始) 校验并使用远端产物。
+服务器本地可配置 CMake、编译、运行测试和执行基于编译器的检查。正式 CI 验收以目标提交的 GitHub Actions [Linux NCU](.github/workflows/linux.yml) 结果为准。按 [AGENTS.md](AGENTS.md) 运行提交前检查，使用远端产物时按 [README](README.md#快速开始) 校验。
 
 ## 从入口理解网关
 
@@ -27,3 +27,5 @@ StarHub 的自有代码和文档采用 [MIT 许可证](LICENSE)。引入或替�
 - 修改前先读对应测试。用合成输入复现允许转发、未匹配拒绝、采集独立、总线离线及恢复后等待新样本。通信或存储改动还需关注断连、队列满载和持久确认顺序。
 - 本地运行 [分层检查](tests/architecture/check_layers.py)、[规范检查](tests/architecture/check_conventions.py) 和 `git diff --check`。C++ 单测、集成、Sanitizer 和虚拟总线验收由 Linux NCU 执行。遵循 [Seele 编码要求](AGENTS.md#seele-编码与审查)。
 - 交接时区分已验证提交与当前工作区。查看[实验路线](docs/verification/gateway-lab.md)和[验证记录](docs/verification/review.md)，注明对比版本、负载、单位和未覆盖场景。保持历史基线及生成的二进制与源码分开。
+
+合并 PR 后立即将本地 `main` 同步到 `origin/main`。确认提交一致且工作区干净后，按[清理步骤](CONTRIBUTING.md#合并后同步与清理)移除临时 worktree、删除已合并的本地源分支，只保留最新的 `main`。

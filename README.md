@@ -33,7 +33,7 @@
 
 ## 快速开始
 
-项目仅由 GitHub Actions 的 [Linux NCU](.github/workflows/linux.yml) 编译。禁止本地编译、配置 CMake 或运行基于编译器的检查。以下命令只下载已构建的 Linux x86_64 产物并离线回放。
+服务器本地可配置 CMake、编译、运行测试和执行基于编译器的检查。正式 CI 验收以目标提交的 GitHub Actions [Linux NCU](.github/workflows/linux.yml) 结果为准。以下示例直接下载已构建的 Linux x86_64 产物并离线回放。
 
 在 Ubuntu 24.04 x86_64 上准备已登录的 GitHub CLI、`tar` 和 `sha256sum`。完整产品运行需要 libsodium、libsystemd、libcurl、libmosquitto、zlib 和 OpenSSL。请在仓库根目录用没有遗留 `NCU_*` 配置的终端执行。程序包解到仓库外的独立临时目录，保留已有 `dist/` 基线。
 
@@ -86,4 +86,4 @@ printf 'CAN A 123#0102\nSTATUS\n' | "$STARHUB_BIN/tbox"
 
 StarHub 的自有代码和文档采用 [MIT 许可证](LICENSE)。复制或分发软件及其实质性部分时，请保留版权和许可声明。第三方组件沿用各自的许可证，详见[第三方声明](THIRD_PARTY_NOTICES.md)。
 
-提交改动前请阅读[贡献指南](CONTRIBUTING.md)。发现安全问题时，请按[安全反馈说明](SECURITY.md)私下报告。
+提交改动前请阅读[贡献指南](CONTRIBUTING.md)。PR 合并后立即[同步并清理](CONTRIBUTING.md#合并后同步与清理)，只保留最新的本地 `main`。发现安全问题时，请按[安全反馈说明](SECURITY.md)私下报告。

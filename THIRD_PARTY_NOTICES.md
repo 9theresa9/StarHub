@@ -34,7 +34,7 @@ StarHub 自有代码和文档采用 [MIT 许可证](LICENSE)。第三方组件�
 
 ## 构建、测试与离线工具
 
-下列工具用于工作流或配套脚本。程序压缩包只包含 `gateway_core`、`gateway_sample`、`tbox` 和 `REVISION`。构建和正式验证仅在 GitHub Actions 运行。
+下列工具用于工作流或配套脚本。程序压缩包只包含 `gateway_core`、`gateway_sample`、`tbox` 和 `REVISION`。服务器本地可使用相应工具构建、检查和测试。正式 CI 验收由 GitHub Actions 的 [Linux NCU](.github/workflows/linux.yml) 执行。
 
 | 组件 | 用途 | 许可或核实状态 |
 |---|---|---|
