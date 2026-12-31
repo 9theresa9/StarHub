@@ -42,22 +42,23 @@ set -e
 REPO=9theresa9/StarHub
 RUN_ID=53018623080
 SHA=d3bd4b0e8a5340198d5c198c034bf7589e582c65
+BUILD_SHA=$SHA
 test "$(gh run view "$RUN_ID" -R "$REPO" --json headSha --jq .headSha)" = "$SHA"
 test "$(gh run view "$RUN_ID" -R "$REPO" --json conclusion --jq .conclusion)" = success
 STARHUB_BIN=$(mktemp -d /tmp/starhub-bin.XXXXXXXX)
 export STARHUB_BIN
-gh run download "$RUN_ID" -R "$REPO" -n "ncu-linux-x86_64-$SHA" --dir "$STARHUB_BIN"
+gh run download "$RUN_ID" -R "$REPO" -n "ncu-linux-x86_64-$BUILD_SHA" --dir "$STARHUB_BIN"
 (
   cd "$STARHUB_BIN"
   sha256sum -c SHA256SUMS
   tar -xzf ncu-linux-x86_64.tar.gz tbox gateway_core gateway_sample REVISION
-  test "$(cat REVISION)" = "$SHA"
+  test "$(cat REVISION)" = "$BUILD_SHA"
 )
 printf 'STARHUB_BIN=%s\n' "$STARHUB_BIN"
 "$STARHUB_BIN/tbox" < tests/fixtures/demo.in
 ```
 
-后续示例沿用同一终端的 `STARHUB_BIN`。换终端时将它设为上面打印的目录。只做离线实验无需启动 `gateway_sample`。工作流设置产物保留期为 14 天，若已过期，可使用已核验的同版归档。改用其他成功运行时请同时替换运行编号和完整 SHA，并使用该版本的测试样例。[构建组合](docs/architecture/gateway-template.md#构建组合)列出可选传输依赖。
+后续示例沿用同一终端的 `STARHUB_BIN`。换终端时将它设为上面打印的目录。只做离线实验无需启动 `gateway_sample`。工作流设置产物保留期为 14 天，若已过期，可使用已核验的同版归档。[构建组合](docs/architecture/gateway-template.md#构建组合)列出可选传输依赖。
 
 1. 看 `TX B`。只有 `123` 和 `125` 发往 B 口，`124` 被过滤。
 2. 看 `UPLOAD`。第一次是 `seq=1 retry=0`，三秒后出现 `seq=1 retry=1`。
@@ -67,6 +68,13 @@ printf 'STARHUB_BIN=%s\n' "$STARHUB_BIN"
 ```sh
 printf 'CAN A 123#0102\nSTATUS\n' | "$STARHUB_BIN/tbox"
 ```
+
+### 改用其他运行的产物
+
+选择成功的 Linux NCU 运行，替换 `RUN_ID` 和完整的分支提交号 `SHA`，并使用对应版本的测试样例。
+
+- 手动运行或推送到 `main` 时，保留 `BUILD_SHA=$SHA`。
+- PR 运行的 `headSha` 指向分支提交，工作流用测试合并提交命名产物并写入 `REVISION`。将 `BUILD_SHA` 设为该次运行产物名中 `ncu-linux-x86_64-` 后的完整提交号。下载前用 `gh api "repos/$REPO/git/commits/$BUILD_SHA" --jq '.parents[].sha'` 核对两个父提交，依次为该次运行的目标分支提交和 `$SHA`。
 
 ## 如何读性能结果
 
