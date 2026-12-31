@@ -1,12 +1,14 @@
 # 整车 CAN 原始记录仪
 
+示例沿用[快速开始](../../README.md#快速开始)中校验过的 `STARHUB_BIN` 目录。
+
 ## 开始记录
 
 准备好 Linux 已启用的 SocketCAN 接口和有足够空间的专用存储。用 GitHub 编译产物启动独立记录服务。以下示例选择归档模式，保留每个分段。
 
 ```sh
 install -d -m 700 "$HOME/ncu-can"
-NCU_BACKEND=service NCU_RECORD_DIR="$HOME/ncu-can" NCU_RECORD_FILES=0 ./dist/tbox
+NCU_BACKEND=service NCU_RECORD_DIR="$HOME/ncu-can" NCU_RECORD_FILES=0 "$STARHUB_BIN/tbox"
 ```
 
 另开终端执行 `printf 'RECORDER\n' | python3 tools/bench.py`。按 Ctrl+C 或发送 SIGTERM 正常停止，等待日志统计和进程退出后再移除介质。只读采集不需要设置 NCU_VCAN，不会主动发送 CAN 帧或修改接口速率。物理网段的接线、终端电阻、收发器静默模式和波特率由硬件集成负责。程序无法读取未接入设备的其他网段。
@@ -22,6 +24,10 @@ NCU_BACKEND=service NCU_RECORD_DIR="$HOME/ncu-can" NCU_RECORD_FILES=0 ./dist/tbo
 ## 采集路径
 
 [采集线程](../../Project/Platform/Linux/recorder/capture.cpp)使用独立 [SocketCAN RAW 套接字](https://docs.kernel.org/networking/can.html)，绑定接口索引 0，接收当前网络命名空间内可见的经典 CAN、CAN FD、扩展帧、远程帧与驱动报告的错误帧。无需 DBC，不受 PduR、诊断过滤、路由开关或应用逻辑休眠限制。系统深睡、驱动丢帧以及其他处理器内部的通信不可见。不支持 CAN XL。
+
+运行中发生 poll 硬错误、挂断或不可恢复的 recvmsg 错误时，采集线程关闭自己的套接字，从 100 ms 开始退避，最长 5 s，停机可中断等待。每次重新绑定都恢复时间戳、CAN FD、错误帧与溢出计数配置，并重置新套接字的溢出基准。启动时无法绑定仍直接报错。
+
+`RECORDER` 的 `capture_online=1` 只代表采集套接字已绑定。总线静默、单个设备消失不一定会使全总线监听报错。`gaps` 统计采集中断次数，缺口期间实际丢帧数未知。`reopens` 和 `open_errors` 分别累计重建成功和失败次数。`write_failed=1` 表示写入或同步已失败，须检查介质后重启。离线回放没有采集套接字。
 
 [写入线程](../../Project/Platform/Linux/recorder/storage.cpp)独立消费 8192 条固定队列，按接收顺序写入，每秒、轮转及正常关闭时同步有变更的文件。拥塞时拒绝新帧并计数，避免阻塞网关。关机有界排空内核接收缓存，再排空应用队列。异常断电可能损失未同步的尾部记录。写入失败后停止写盘并持续计数，修复介质后重启。不能据此保证实车满载零丢帧。
 
@@ -39,7 +45,7 @@ NCU_BACKEND=service NCU_RECORD_DIR="$HOME/ncu-can" NCU_RECORD_FILES=0 ./dist/tbo
 | dlc、length、fd_flags | DLC、有效长度和 Linux CAN FD 标志。RTR 保留请求长度，数据列留空 |
 | data | 按总线顺序保存十六进制数据，最多 64 字节 |
 
-离线回放无需 CAN 网卡，使用 `NCU_RECORD_DIR="$HOME/ncu-can" NCU_RECORD_FILES=0 ./dist/tbox < tests/fixtures/tbox.in`。回放同步写入，接收帧在过滤前记录，模拟发送成功另记 TX。服务模式的台架注入与实车来源可按 ifindex 区分。整车采集期间应避免注入台架命令。
+离线回放无需 CAN 网卡，使用 `NCU_RECORD_DIR="$HOME/ncu-can" NCU_RECORD_FILES=0 "$STARHUB_BIN/tbox" < tests/fixtures/tbox.in`。回放同步写入，接收帧在过滤前记录，模拟发送成功另记 TX。服务模式的台架注入与实车来源可按 ifindex 区分。整车采集期间应避免注入台架命令。
 
 ## 事件片段
 
@@ -48,7 +54,7 @@ NCU_BACKEND=service NCU_RECORD_DIR="$HOME/ncu-can" NCU_RECORD_FILES=0 ./dist/tbo
 ```sh
 folder=$(mktemp -d)
 printf 'CAN A 555#01\nTICK 100\nMARK\nCAN B 321#02\nTICK 20000\n' |
-  NCU_RECORD_DIR="$folder" NCU_EVENTS=1 ./dist/tbox
+  NCU_RECORD_DIR="$folder" NCU_EVENTS=1 "$STARHUB_BIN/tbox"
 gzip -dc "$folder"/ncu-event-*.csv.gz
 ```
 

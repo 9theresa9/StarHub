@@ -1,6 +1,6 @@
-# Gateway 工程分层与模块归属
+# StarHub 工程分层与模块归属
 
-沿用 T-Box 工程按 `Project/Application/*_service` 聚合业务的习惯。每个应用服务拥有同名头文件与实现，相关算法可以在同目录继续拆分。根目录的 [main.cpp](../../main.cpp) 调用 C++20 的 [EcuM](../../Project/System/ecum.hpp)。T-Box 源码、工具链及硬件工程不参与构建。
+StarHub 采用手写 C++20 的 AUTOSAR Classic 风格分层。根目录 [main.cpp](../../main.cpp) 调用 `cp::system::run()`。最小网关、外设采样和完整产品分别链接 [core.cpp](../../Project/System/core.cpp)、[sample.cpp](../../Project/System/sample.cpp) 和 [ecum.cpp](../../Project/System/ecum.cpp)。应用服务位于 `Project/Application/*_service`，拥有同名头文件与实现。原嵌入式固件及其工具链不参与构建。
 
 ## 从目录定位功能
 
@@ -9,7 +9,7 @@ StarHub/
 ├── main.cpp
 ├── CMakeLists.txt                  可执行程序、编译选项、CTest
 ├── Project/
-│   ├── CMakeLists.txt              六个分层静态库
+│   ├── CMakeLists.txt              核心、Linux 和可选产品目标
 │   ├── Application/                 应用软件 ASW
 │   │   ├── command_service/         下行命令解析、授权和台架模拟状态
 │   │   ├── gateway_service/         帧处理结果、统计与转发故障
@@ -28,26 +28,27 @@ StarHub/
 │   │   └── System/                  BswM、WdgM、故障变化日志
 │   ├── Config/
 │   │   ├── vehicle_profile/         通用车型矩阵与路由组
-│   │   └── diagnostics/             故障源与 DTC 映射
-│   ├── Platform/Linux/              os、can、ipc、storage、gnss、bench、communication、cloud、ble、ethernet、modem、recorder
+│   │   ├── diagnostics/             故障源与 DTC 映射
+│   │   └── network.hpp、schedule.hpp 网络参数与调度预算
+│   ├── Platform/Linux/              os、can、ipc、storage、device、gnss、bench、communication、cloud、ble、ethernet、modem、recorder
 │   └── System/                      EcuM 启动与资源装配
-├── config/linuxptp/                 gPTP 台架配置
+├── config/                          回放、linuxptp、systemd 等台架配置
 ├── tests/                           architecture、unit、integration、fixtures
 ├── tools/                           Linux 台架工具
 ├── docs/                            architecture、interfaces、verification
-└── build/                           自动生成，排除在版本控制之外
+└── .github/workflows/linux.yml      Linux NCU 构建和验证
 ```
 
 ## 网关调用链
 
 以 `CAN A 123#0102` 为例。
 
-1. [台架命令](../../Project/Platform/Linux/bench/commands.cpp)或 [SocketCAN](../../Project/Platform/Linux/can/socketcan.cpp) 构造帧。两者进入同一个 [RTE 接收入口](../../Project/RTE/events.cpp)。
-2. [CanIf](../../Project/BSW/Communication/canif.cpp) 检查通道与帧类型。[PduR](../../Project/BSW/Communication/pdur.cpp) 对照[车型表](../../Project/Config/vehicle_profile/generic.cpp)检查 ID 和长度，按 BswM 的分组策略决定是否发往 B 口。需要采集时由 [Com](../../Project/BSW/Communication/com.cpp) 解码。
-3. RTE 将处理结果交给 [Gateway](../../Project/Application/gateway_service/gateway_service.cpp)。每次接收计入拒绝、未匹配、长度错误、策略阻止、转发成功、转发失败之一。只有尝试发送的帧能更新 TX 故障。采集单独计数，发送失败仍能产生车辆观测。
+1. [台架命令](../../Project/Platform/Linux/bench/commands.cpp)或 [SocketCAN](../../Project/Platform/Linux/can/socketcan.cpp) 构造帧。完整产品经 [Runtime::can](../../Project/RTE/events.cpp) 进入 GatewayPath，最小网关经 [standalone.cpp](../../Project/Platform/Linux/can/standalone.cpp) 直接进入 GatewayPath。
+2. [CanIf](../../Project/BSW/Communication/canif.cpp) 校验帧并提供发送端口。[PduR](../../Project/BSW/Communication/pdur.cpp) 匹配源、ID、长度并检查分组和控制器状态。[GatewayPath](../../Project/RTE/gateway.cpp) 独立调用 Com 或 Database。
+3. GatewayPath 将处理结果交给 [Gateway](../../Project/Application/gateway_service/gateway_service.cpp)。每次接收计入拒绝、未匹配、仅观测、长度错误、策略阻止、转发成功、转发失败之一。只有尝试发送的帧能更新 TX 故障。采集单独计数，发送失败仍能产生车辆观测。
 4. [Vehicle](../../Project/Application/vehicle_service/vehicle_service.cpp) 收到速度 513，按 0.01 km/h 计。遥测事件进入 [NvM](../../Project/BSW/Storage/nvm.cpp) 队列。[Platform](../../Project/Application/platform_service/platform_service.cpp) 按会话状态推进发送，平台重试不会再次转发 CAN 帧。
 
-网关计数自检满足 `rx = rejected + unmatched + bad_length + blocked + tx + tx_fail` 及 `collected <= blocked + tx + tx_fail`。运行 `SELFTEST` 可复核。
+运行 `SELFTEST` 核对[帧数守恒与独立采集计数](../interfaces/routing.md)。
 
 ## 修改入口与依赖约束
 
@@ -66,6 +67,6 @@ StarHub/
 
 [顶层 CMake](../../CMakeLists.txt) 只启用 CXX。项目内部直接调用 C++ 接口。Linux 系统调用、libsystemd、libsodium、OpenSSL、libcurl 和 libmosquitto 保留其原生 ABI。安装了 sodium.h 时直接包含该头文件，仅有 libsodium.so.23 时由 Csm 内部声明所需外部函数。
 
-[分层构建清单](../../Project/CMakeLists.txt) 定义六个静态库。ncu_system 负责装配，ncu_linux 对接 ncu_rte，ncu_rte 组合 ncu_application 和 ncu_bsw，ncu_bsw 链接 ncu_config 及 libsodium。新增实现文件时将其加入对应目标。System 只直接引用 BSW 的 NvM 头文件以管理存档生命周期。
+[分层构建清单](../../Project/CMakeLists.txt) 将网关、Linux CAN、诊断、安全、以太网、持久化和具体产品分开。新增实现文件需登记到唯一的目标。详见[构建组合](gateway-template.md#构建组合)。
 
-由 GitHub Actions 统一编译、检查直接依赖和服务目录，并运行字段、回放、进程及云端测试。测试样例放在 [tests/fixtures](../../tests/fixtures)。
+构建仅由 [Linux NCU](../../.github/workflows/linux.yml) 执行。按[通用端口](ports.md)选择 FramePort、Transport、DeviceInput::Driver 或 CheckpointPort，核对调用方、资源归属和完成条件。本地按 [AGENTS.md](../../AGENTS.md) 运行分层和规范脚本。测试样例放在 [tests/fixtures](../../tests/fixtures)，[验证记录](../verification/review.md)按提交列出结果。

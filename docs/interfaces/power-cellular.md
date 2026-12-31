@@ -1,5 +1,7 @@
 # 电源、行程与蜂窝承载
 
+示例沿用[快速开始](../../README.md#快速开始)中校验过的 `STARHUB_BIN` 目录。
+
 ## 电源状态
 
 [BswM](../../Project/BSW/System/bswm.cpp)保留驻车、行驶、逻辑休眠三种模式。命令与阈值仅用于合成的 12 V 乘用车台架。未驱动 PMIC、GPIO 或 Linux 系统休眠。
@@ -20,7 +22,7 @@
 ## 虚拟模组
 
 ```sh
-NCU_MODEM=virtual ./dist/tbox <<'INPUT'
+NCU_MODEM=virtual "$STARHUB_BIN/tbox" <<'INPUT'
 CELL NO_SIM
 CELL
 CELL LTE 60
@@ -46,7 +48,7 @@ INPUT
 
 ```sh
 NCU_BACKEND=service NCU_MODEM=networkmanager \
-NCU_MODEM_IFACE="$WWAN_INTERFACE" NCU_MODEM_UUID="$PROFILE_UUID" ./dist/tbox
+NCU_MODEM_IFACE="$WWAN_INTERFACE" NCU_MODEM_UUID="$PROFILE_UUID" "$STARHUB_BIN/tbox"
 ```
 
 [Linux 适配器](../../Project/Platform/Linux/modem/manager.cpp)通过系统 D-Bus 在后台线程读取 [NetworkManager 设备](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.Device.html)和 [ModemManager 状态](https://www.freedesktop.org/software/ModemManager/api/latest/gdbus-org.freedesktop.ModemManager1.Modem.html)。要求设备 Udi 能解析为 ModemManager 对象路径。设备标识、信号、注册和承载每秒检查，6 秒无有效观测撤销可用状态。仅允许[激活指定连接](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.html)，发现其他 UUID 占用设备时进入 BUSY。退出和睡眠时尝试释放由此进程激活且归属仍可确认的连接。

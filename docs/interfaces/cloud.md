@@ -1,5 +1,7 @@
 # T-Box 云通信与身份配置
 
+示例沿用[快速开始](../../README.md#快速开始)中校验过的 `STARHUB_BIN` 目录。
+
 HTTPS 和 MQTTS 是[统一通信接口](communication.md)的两种 IP 传输方式，与 BLE 共用 NCU1 会话、业务回执和 NvM 队列。
 
 ## 启用方式
@@ -12,7 +14,7 @@ export NCU_CLOUD_HOST=telemetry.example.invalid NCU_DEVICE_ID=car01
 export NCU_TLS_CA=/etc/ncu/trust.pem NCU_TLS_CERT=/etc/ncu/car01.pem
 export NCU_TLS_KEY=/etc/ncu/car01.key
 export NCU_KEY_FILE=/etc/ncu/outbox.key NCU_OUTBOX=/var/lib/ncu/car01.queue
-./dist/tbox
+"$STARHUB_BIN/tbox"
 ```
 
 | 变量 | 约定 |
