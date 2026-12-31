@@ -68,6 +68,21 @@ class TestReplay(unittest.TestCase):
         self.assertEqual(status(out)["collected"], 1)
         self.assertEqual(status(out)["depth"], 0)
 
+    def test_routing_and_product_order(self):
+        frames = "CAN A 125#FF00\nCAN B 123#0102\nCAN A 124#0102\n"
+        bad = "CAN A 125#0203 extra\nCAN A 125#0203\0\nCAN A\nCAN AA 125#0000\n"
+        out = replay(frames * 512 + bad + LOGIN + SPEED + "TICK 3000\nACK 1\n"
+                     "CAN\tA\v125#abcd\f\r\nSTATUS", 2)
+        rows = out.splitlines()[1:-1]
+        self.assertEqual(rows[:512], ["TX B 125#FF00"] * 512)
+        self.assertEqual(rows[512:514], ["LOGIN", "TX B 123#0102"])
+        self.assertTrue(rows[514].startswith("UPLOAD seq=1 retry=0 "))
+        self.assertTrue(rows[515].startswith("UPLOAD seq=1 retry=1 "))
+        self.assertEqual(rows[516:], ["TX B 125#ABCD"])
+        state = status(out)
+        self.assertEqual((state["rx"], state["tx"], state["collected"]), (1538, 514, 1))
+        self.assertEqual((state["acked"], state["depth"], state["timeouts"]), (1, 0, 1))
+
     def test_deny(self):
         self.check("CAN A 124#0102\nCAN B 123#0102\nCAN A 123#AA\nCAN A FFF#00\n",
                    rejected=2, unmatched=1, bad_length=1, rx=4, tx=0, depth=0)
@@ -127,9 +142,9 @@ class TestReplay(unittest.TestCase):
         self.assertIn(" PERIODIC ", out)
 
     def test_local_services(self):
-        out = replay(LOGIN + "IMU 0 0 4000\nIMU 0 0 4000\nACK 1\nSOS\nDID F189\n"
+        out = replay(LOGIN + "IMU 0 0 4000\nIMU 0 0 4000\nACK 1\nSOS\nUDS 22F189\n"
                      "SELFTEST\nDTC\nREMOTE UNLOCK\nSTATUS")
-        for expected in [" IMPACT ", " SOS ", "SELFTEST PASS", "DID F189", "DTC active=0"]:
+        for expected in [" IMPACT ", " SOS ", "SELFTEST PASS", "UDS 62F1894E43552D484F53542D302E31", "DTC active=0"]:
             self.assertIn(expected, out)
         self.assertEqual(status(out)["denied"], 1)
         self.assertNotIn("TX B", out)

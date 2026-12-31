@@ -87,12 +87,15 @@ class Cloud(unittest.TestCase):
         provision(cls.folder)
 
     def setUp(self):
+        driver = "MQTTS" if self._testMethodName.startswith("test_mqtt_") else "HTTPS"
+        if os.getenv("STARHUB_TEST_" + driver) == "0":
+            self.skipTest(driver + " disabled at build time")
         folder = self.folder
         key = folder / "outbox.key"
         key.write_bytes(os.urandom(32))
         key.chmod(0o600)
         self.outbox = folder / self._testMethodName
-        self.options = dict(NCU_CLOUD="https", NCU_CLOUD_HOST="127.0.0.1", NCU_DEVICE_ID="car01",
+        self.options = dict(NCU_TRANSPORT="https", NCU_CLOUD_HOST="127.0.0.1", NCU_DEVICE_ID="car01",
                             NCU_TLS_CA=str(folder / "ca.pem"), NCU_TLS_CERT=str(folder / "car01.pem"),
                             NCU_TLS_KEY=str(folder / "car01.key"), NCU_OUTBOX=str(self.outbox),
                             NCU_KEY_FILE=str(key))
@@ -102,9 +105,10 @@ class Cloud(unittest.TestCase):
         unsafe = self.folder / "unsafe.key"
         shutil.copyfile(self.folder / "car01.key", unsafe)
         unsafe.chmod(0o644)
-        for override in [dict(NCU_CLOUD="http"), dict(NCU_DEVICE_ID="car02"), dict(NCU_DEVICE_ID="#"),
+        for override in [dict(NCU_TRANSPORT="http"), dict(NCU_DEVICE_ID="car02"), dict(NCU_DEVICE_ID="#"),
                          dict(NCU_CLOUD_HOST="x/path"), dict(NCU_CLOUD_PORT="65536"), dict(NCU_TRANSPORT="ble"),
-                         dict(NCU_CLOUD_LOCATION="yes"), dict(NCU_TLS_RELOAD_SEC="4"),
+                         dict(NCU_CLOUD_PORT="0"), dict(NCU_CLOUD_PORT="443x"), dict(NCU_TLS_RELOAD_SEC="61"),
+                         dict(NCU_LOCATION="yes"), dict(NCU_TLS_RELOAD_SEC="4"),
                          dict(NCU_TLS_RELOAD_SEC="x"), dict(NCU_TLS_KEY=str(unsafe)),
                          dict(NCU_TLS_KEY=str(self.folder / "car02.key")), dict(NCU_OUTBOX="")]:
             run("", 1, NCU_BACKEND="service", **{**self.options, **override})
@@ -233,7 +237,7 @@ class Cloud(unittest.TestCase):
                 self.assertNotIn("lat=", message)
                 self.assertNotIn("lon=", message)
                 self.assertIn("depth=0", wait_for(peer, "acked=1"))
-                self.assertIn("confirmed=2", send(peer, "CLOUD"))
+                self.assertIn("confirmed=2", send(peer, "COMM"))
             block = self.outbox.read_bytes()
             self.assertEqual(block[:4], b"NCU1")
             self.assertNotIn(b"POSITION", block)
@@ -254,10 +258,10 @@ class Cloud(unittest.TestCase):
         with endpoint(self.folder, respond) as (port, inbox):
             with service(**self.options, NCU_CLOUD_PORT=port) as peer:
                 send(peer, "BAT 12000")
-                wait_for(peer, "failures=1", "CLOUD")
+                wait_for(peer, "failures=1", "COMM")
                 self.assertIn("depth=1", send(peer, "STATUS"))
                 wait_for(peer, "acked=1")
-                self.assertIn("confirmed=3", wait_for(peer, "confirmed=3", "CLOUD", timeout=20))
+                self.assertIn("confirmed=3", wait_for(peer, "confirmed=3", "COMM", timeout=20))
                 self.assertEqual([inbox.get(timeout=1).split()[3] for _ in range(4)],
                                  ["LOGIN", "LOGIN", "UPLOAD", "HEARTBEAT"])
                 self.assertEqual(len(set(x.split()[2] for x in received)), 4)
@@ -265,10 +269,10 @@ class Cloud(unittest.TestCase):
     def test_mqtt_unreachable(self):
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
-            self.options.update(NCU_CLOUD="mqtts", NCU_CLOUD_PORT=str(reservation.getsockname()[1]))
+            self.options.update(NCU_TRANSPORT="mqtts", NCU_CLOUD_PORT=str(reservation.getsockname()[1]))
             with service(**self.options) as peer:
                 send(peer, "BAT 12000")
-                wait_for(peer, "failures=1", "CLOUD")
+                wait_for(peer, "failures=1", "COMM")
                 status = send(peer, "STATUS")
                 self.assertIn("depth=1", status)
                 self.assertIn("acked=0", status)
@@ -276,19 +280,17 @@ class Cloud(unittest.TestCase):
 
     def test_stale_reply_and_retry(self):
         stale = StaleReplies()
-        options = dict(self.options)
-        options["NCU_TRANSPORT"] = options.pop("NCU_CLOUD")
         with endpoint(self.folder, stale) as (port, inbox):
-            with service(**options, NCU_CLOUD_PORT=port) as peer:
+            with service(**self.options, NCU_CLOUD_PORT=port) as peer:
                 check_delivery(peer, stale, "https")
                 self.assertEqual(inbox.qsize(), 4)
 
     def test_tls_failure_and_encrypted_restart(self):
         with endpoint(self.folder) as (port, inbox):
-            self.options.update(NCU_CLOUD_PORT=port, NCU_CLOUD_LOCATION="1")
+            self.options.update(NCU_CLOUD_PORT=port, NCU_LOCATION="1")
             with service(**{**self.options, "NCU_CLOUD_HOST": "localhost"}) as peer:
                 send(peer, "GNSS 101 202")
-                wait_for(peer, "failures=1", "CLOUD")
+                wait_for(peer, "failures=1", "COMM")
                 self.assertIn("depth=1", send(peer, "STATUS"))
                 self.assertTrue(inbox.empty())
             self.assertNotIn(b"lat=101", self.outbox.read_bytes())
@@ -330,7 +332,7 @@ class Cloud(unittest.TestCase):
                 subprocess.run(["mosquitto_pub", *args, "-t", topic + "ack", "-m", text],
                                timeout=3, check=True)
 
-            self.options.update(NCU_CLOUD="mqtts", NCU_CLOUD_PORT=port)
+            self.options.update(NCU_TRANSPORT="mqtts", NCU_CLOUD_PORT=port)
             with service(**self.options) as peer:
                 login = sub.stdout.readline().strip()
                 self.assertTrue(login.endswith(" LOGIN"), login)
@@ -343,7 +345,7 @@ class Cloud(unittest.TestCase):
                 self.assertIn("depth=1", send(peer, "STATUS"))
                 publish(reply(request))
                 self.assertIn("depth=0", wait_for(peer, "acked=1"))
-                self.assertIn("transport=mqtts", send(peer, "CLOUD"))
+                self.assertIn("transport=mqtts", send(peer, "COMM"))
                 self.assertIn("transport=mqtts", send(peer, "COMM"))
                 self.install("renewed")
                 send(peer, "CERT RELOAD")

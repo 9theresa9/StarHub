@@ -17,12 +17,14 @@ struct EthernetStats {
 
 /** @brief 合成车型 SOME/IP TCP 只读服务。认证失败静默丢弃，不泄漏快照。 */
 class SomeIp {
+	std::uint16_t service_id, request_id, response_id;
 	SecOC protection;
 	Profile5 receiver;
 	std::uint64_t freshness = 0;
 	std::uint8_t tx = 0;
 public:
-	static constexpr std::uint16_t service_id = 0x5100;
+	explicit SomeIp(std::uint16_t id = 0x5100, std::uint16_t rx = 0x5101, std::uint16_t tx_id = 0x5102)
+		: service_id(id), request_id(rx), response_id(tx_id) {}
 	void request(Writer &out, View frame, const Key &key, const Snapshot &data, EthernetStats &stats);
 };
 }

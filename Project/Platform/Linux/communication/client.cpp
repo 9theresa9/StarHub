@@ -1,13 +1,16 @@
 #include "Platform/Linux/communication/client.hpp"
+#include "Platform/Linux/os/thread.hpp"
 #include <algorithm>
-#include <curl/curl.h>
-#include <mosquitto.h>
 #include <openssl/rand.h>
 #include <stdexcept>
 #include <utility>
+#include <ctime>
 
 namespace cp::host {
-/** @brief 普通回执精确匹配。仅 POLL 可携带下一条命令，回调中不做堆分配。 */
+/** @brief 匹配回执，只有轮询允许携带下一条命令。
+ * @param[in] response 对端返回的原始文本
+ * @return 请求标识、操作及可选命令格式匹配时返回真
+ */
 bool Exchange::matches(std::string_view response)
 {
 	if (response == expected) {
@@ -31,24 +34,11 @@ bool Exchange::matches(std::string_view response)
 }
 
 namespace {
-struct Libraries {
-	Libraries()
-	{
-		if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
-			throw std::runtime_error("cannot initialize libcurl");
-		}
-		if (mosquitto_lib_init() != MOSQ_ERR_SUCCESS) {
-			curl_global_cleanup();
-			throw std::runtime_error("cannot initialize libmosquitto");
-		}
-	}
-	~Libraries()
-	{
-		mosquitto_lib_cleanup();
-		curl_global_cleanup();
-	}
-};
-
+/** @brief 按统一会话契约编码请求，并按配置裁剪定位信息。
+ * @param[in] cfg 传输与隐私配置
+ * @param[in] request 已生成的类型化请求
+ * @return 请求正文、预期回执与可选命令前缀
+ */
 Exchange encode(const CommunicationConfig &cfg, const SessionRequest &request)
 {
 	unsigned char nonce[16];
@@ -88,18 +78,27 @@ Exchange encode(const CommunicationConfig &cfg, const SessionRequest &request)
 }
 }
 
+/** @brief 完成凭据或 GATT 配置后启动后台交换线程。
+ * @param[in] config 生命周期覆盖整个会话的传输配置
+ */
 SessionClient::SessionClient(const CommunicationConfig &config)
 	: cfg(config), next_check(config.reload_seconds * 1000U)
 {
-	if (cfg.protocol == Protocol::ble) {
-		local = make_gatt(cfg.gatt);
-	} else {
-		static const Libraries libraries;
+	if (!cfg.driver.open || cfg.driver.name.empty()) {
+		throw std::invalid_argument("missing transport driver");
+	}
+	if (cfg.driver.tls) {
 		active = std::make_shared<Identity>(config);
+	} else {
+		local = cfg.driver.open(cfg);
+		if (!local) {
+			throw std::runtime_error("cannot open transport");
+		}
 	}
 	worker = std::jthread([this] { run(); });
 }
 
+/** @brief 使旧请求失效并等待传输线程退出。 */
 SessionClient::~SessionClient()
 {
 	++epoch;
@@ -107,10 +106,14 @@ SessionClient::~SessionClient()
 	worker.join();
 }
 
+/** @brief 在通信线程串行处理换证、断开和阻塞式交换。
+ * @note 只传递任务及结果副本，不直接改变产品状态
+ */
 void SessionClient::run()
 {
+	name_thread("sh-session");
 	Credentials in_use;
-	std::unique_ptr<Transport> channel;
+	auto channel = std::move(local);
 	while (const auto job = jobs.pop()) {
 		if (job->action == Action::reload) {
 			Credentials snapshot;
@@ -131,13 +134,16 @@ void SessionClient::run()
 		auto outcome = Outcome::failed;
 		std::string command;
 		try {
-			auto *transport = local.get();
+			if (!cfg.driver.tls && !channel) {
+				channel = cfg.driver.open(cfg);
+			}
+			auto *transport = cfg.driver.tls ? nullptr : channel.get();
 			if (job->identity && job->identity->valid(std::time(nullptr))) {
 				if (!channel || in_use != job->identity) {
 					channel.reset();
 					in_use = job->identity;
 					const auto &settings = in_use->transport;
-					channel = settings.protocol == Protocol::https ? make_https(settings) : make_mqtt(settings);
+					channel = cfg.driver.open(settings);
 				}
 				transport = channel.get();
 			}
@@ -155,17 +161,24 @@ void SessionClient::run()
 			channel.reset();
 			in_use.reset();
 		}
-		results.push({job->epoch, request.kind, request.sequence, outcome, std::move(command)});
+		if (!results.push({job->epoch, request.kind, request.sequence, outcome, std::move(command)})) {
+			++lost_results;
+		}
 	}
 }
 
+/** @brief 撤销待提交请求，使旧代回执失效，并请求断开。 */
 void SessionClient::reset()
 {
+	deferred.reset();
 	poll_sent.reset();
 	next_poll = 0;
 	jobs.push({Action::disconnect, ++epoch});
 }
 
+/** @brief 提交异步凭据重载任务。
+ * @return 任务已入队时返回真
+ */
 bool SessionClient::reload()
 {
 	if (!active || candidate || reload_state == "checking" || !jobs.push({Action::reload, epoch.load()})) {
@@ -175,6 +188,7 @@ bool SessionClient::reload()
 	return true;
 }
 
+/** @brief 放弃探测失败的候选身份，保留当前身份。 */
 void SessionClient::rollback()
 {
 	if (candidate) {
@@ -184,8 +198,10 @@ void SessionClient::rollback()
 	}
 }
 
-/** @brief 先校验，候选身份只能用于重新登录。旧队头保留到当前会话收到确认。 */
-void SessionClient::update_identity(Runtime &rt)
+/** @brief 处理凭据加载、有效期和候选身份回滚。
+ * @param[in,out] rt 由事件线程持有的会话端口
+ */
+void SessionClient::update_identity(SessionPort &rt)
 {
 	if (cfg.reload_seconds && rt.time_ms() >= next_check) {
 		next_check = rt.time_ms() + cfg.reload_seconds * 1000U;
@@ -222,7 +238,10 @@ void SessionClient::update_identity(Runtime &rt)
 	blocked = unavailable;
 }
 
-void SessionClient::offline(Runtime &rt)
+/** @brief 断开并按指数退避设置下次登录期限。
+ * @param[in,out] rt 当前产品运行时
+ */
+void SessionClient::offline(SessionPort &rt)
 {
 	++failures;
 	rollback();
@@ -233,8 +252,15 @@ void SessionClient::offline(Runtime &rt)
 	backoff = std::min<Millis>(30000, backoff * 2);
 }
 
-void SessionClient::update(Runtime &rt)
+/** @brief 按连接代号接收传输结果，拒绝过期命令和错误确认。
+ * @param[in,out] rt 仅事件线程可写的产品运行时
+ */
+void SessionClient::update(SessionPort &rt)
 {
+	if (const auto lost = lost_results.load(); lost != seen_losses) {
+		seen_losses = lost;
+		offline(rt);
+	}
 	if (!rt.transport_ready()) {
 		if (!asleep) {
 			reset();
@@ -294,28 +320,50 @@ void SessionClient::update(Runtime &rt)
 	}
 }
 
-/** @brief 在本轮 NvM 提交完成后投递。休眠期间不接受新请求。 */
-void SessionClient::flush(Runtime &rt)
+/** @brief 将会话请求绑定到生成它的快照，后续 CAN 流量不延长等待代号。
+ * @param[in,out] rt 单写者运行时
+ * @param[in] ticket 当前状态所需的检查点代号
+ * @param[in] durable 后端已发布的代号
+ * @note 断链撤销未发请求，轮询超时从真正交给传输线程时开始。
+ */
+void SessionClient::flush(SessionPort &rt, std::uint64_t ticket, std::uint64_t durable)
 {
 	auto request = rt.take_request();
 	if (!rt.transport_ready() || blocked) {
+		deferred.reset();
 		return;
 	}
-	if (!request && !candidate && !poll_sent && rt.time_ms() >= next_poll) {
-		request = rt.command_poll();
-		if (request) {
-			poll_sent = rt.time_ms();
-			next_poll = rt.time_ms() + 1000;
+	if (request && (!deferred || request->kind != MessageKind::heartbeat)) {
+		deferred = std::move(request);
+		required = ticket;
+	}
+	if (!deferred && !candidate && !poll_sent && rt.time_ms() >= next_poll) {
+		deferred = rt.command_poll();
+		required = ticket;
+	}
+	if (!deferred || required > durable) {
+		return;
+	}
+	request = std::exchange(deferred, std::nullopt);
+	if (!rt.current_request(*request) || (candidate && request->kind != MessageKind::login)) {
+		return;
+	}
+	if (request->kind == MessageKind::poll) {
+		const auto current = rt.command_poll();
+		if (!current || current->sequence != request->sequence) {
+			return;
 		}
-	}
-	if (!request || (candidate && request->kind != MessageKind::login)) {
-		return;
+		poll_sent = rt.time_ms();
+		next_poll = rt.time_ms() + 1000;
 	}
 	if (!jobs.push({Action::send, epoch.load(), candidate ? candidate : active, std::move(request)})) {
 		offline(rt);
 	}
 }
 
+/** @brief 查询当前凭据状态，禁止输出私钥和原始证书。
+ * @return 证书有效期与重载统计
+ */
 std::string SessionClient::certificate_status() const
 {
 	if (!active) {
@@ -329,11 +377,16 @@ std::string SessionClient::certificate_status() const
 	       " failures=" + std::to_string(reload_failures);
 }
 
+/** @brief 汇总统一通信层运行状态。
+ * @return 当前协议和确认、拒绝、失败次数
+ */
 std::string SessionClient::status() const
 {
-	const auto name = cfg.protocol == Protocol::https ? "https" : cfg.protocol == Protocol::mqtts ? "mqtts" : "ble";
-	return std::string("transport=") + name +
+	return std::string("transport=") + cfg.driver.name +
 		" confirmed=" + std::to_string(confirmed) + " rejected=" + std::to_string(rejected) +
-		" failures=" + std::to_string(failures);
+		" failures=" + std::to_string(failures) + " request_peak=" + std::to_string(jobs.peak()) +
+		" result_peak=" + std::to_string(results.peak()) + " result_lost=" + std::to_string(lost_results.load()) +
+		" request_rejected=" + std::to_string(jobs.refusals()) + " retry_at=" + std::to_string(next_login) +
+		" epoch=" + std::to_string(epoch.load());
 }
 }

@@ -119,8 +119,25 @@ class Business(unittest.TestCase):
             script.pending.put("2 OTA BEGIN")
             script.pending.put("3 OTA CANCEL")
             script.expect("1 DENIED")
+            # Polling takes one second per command. Keep speed fresh through cancellation.
+            wait_for(peer, "last=2", "COMMANDS")
+            send(peer, "CAN A 123#0000")
             script.expect("2 OK OTA state=1")
             script.expect("3 OK OTA state=0")
+            self.assertIn("update=0 commits=0 aborts=1", send(peer, "STATUS"))
+
+    def test_ota_aborts_when_speed_expires(self):
+        script = Commands()
+        with self.check(script, "manage") as peer:
+            script.expect("0 NONE")
+            send(peer, "CAN A 123#0000")
+            script.pending.put("1 OTA BEGIN")
+            wait_for(peer, "update=1")
+            status = wait_for(peer, "update=0 commits=0 aborts=1")
+            self.assertIn("speed=-1 ", status)
+            script.pending.put("2 OTA BEGIN")
+            wait_for(peer, "last=2", "COMMANDS")
+            self.assertIn("denied=1", send(peer, "COMMANDS"))
 
     def test_signed_ota(self):
         def openssl(*args):

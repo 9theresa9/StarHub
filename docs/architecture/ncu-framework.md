@@ -4,7 +4,9 @@
 
 [项目分层和模块归属](project-layout.md)列出各层入口、文件命名与依赖规则。
 
-## 运行时边界
+## 完整产品的默认配置
+
+多总线与最小入口详见[模板架构](gateway-template.md)。
 
 ```mermaid
 flowchart TB
@@ -67,7 +69,7 @@ flowchart TB
 
 - [ASW](../../Project/Application) 持有业务状态。车辆组件只接收物理量，无法直接读写 CAN、访问文件系统或拨号。
 - [RTE 端口](../../Project/RTE/ports.hpp) 定义信号、定位、加速度、运行条件、事件和故障。应用通过 `Outputs` 发布事件和报告故障。[Runtime](../../Project/RTE/runtime.cpp) 负责连接组件、构造事件快照、确定调度次序和调用服务。
-- [通信 BSW](../../Project/BSW/Communication/com.hpp) 负责接收过滤、静态路由、信号解码。PduR 对允许转发的匹配帧请求一次发送。关闭转发组或发送失败时仍可采集，逻辑休眠时停止转发和应用采集。独立[原始记录仪](../interfaces/recorder.md)仍可工作。上行 ACK 超时只影响遥测记录。
+- [通信 BSW](../../Project/BSW/Communication/com.hpp) 负责接收过滤、静态路由、信号解码。PduR 对每个获准出口各请求一次发送。关闭转发组或发送失败时仍可采集，逻辑休眠时停止转发和应用采集。独立[原始记录仪](../interfaces/recorder.md)仍可工作。上行 ACK 超时只影响遥测记录。
 - [服务 BSW](../../Project/BSW) 分别管理工作模式、故障、诊断、队列和序号。[Csm](../../Project/BSW/Security/csm.cpp) 调用系统 libsodium。密钥路径和文件描述符只在 Linux 侧出现。
 - [车载以太网](../interfaces/ethernet.md) 从 RTE 读取只读快照。KeyM 管理独立密钥，SecOC 持有连接挑战值，E2E 分别跟踪收发序号。DoIP 会话与本机、ISO-TP 分开，共享 Dem。
 - [Linux 环境](../../Project/Platform/Linux/os/reactor.cpp) 持有时钟、信号、套接字和描述符。[启动入口](../../Project/System/ecum.cpp) 校验配置、恢复持久化数据、注入验签服务，最后选择运行后端。
@@ -100,7 +102,7 @@ flowchart TB
 
 车速单位为 0.01 km/h，时间积分只累计至最后有效时间。定位失效后清空围栏基线。离线队列最多保留 64 条记录，满时拒绝新记录并报告故障。每次只允许一条在途，等待 3 秒重试，重试三次后回到登录。心跳周期 15 秒。只在收到匹配的队头 ACK 后出队。断线保留记录，平台需按设备与序号去重。启用文件持久化后重启恢复队列、末序号和[故障历史](../interfaces/diagnostics.md)，当前故障由监测器重新判定。
 
-接口对慢客户端采用非阻塞发送。控制端掉线只撤销模拟会话。配置持久化后，文件同步仍在同一线程执行，签名校验也会读取整个测试包。二者可能带来调度抖动。量产前应为存储及验签设置独立执行预算、完成通知和背压策略，测量峰值负载及最坏时延。
+本机控制端非阻塞发送，掉线只撤销模拟会话。常驻模式由后台线程完成文件同步及固件验签。检查点完成才释放依赖该代号的回复。快照编码、部分认证计算和队列同步仍在事件线程，见[时延边界与测量](../verification/gateway-lab.md)。
 
 ## 可替换项
 

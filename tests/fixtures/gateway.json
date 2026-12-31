@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "channels": {
+    "A": {"device": "vcan0", "mode": "FD", "rate": [500000, 2000000]},
+    "B": {"device": "vcan1", "mode": "FD", "nm": [1280, 1, 100, 300, 100]},
+    "C": {"mode": "SOMEIP", "local": 35001, "peer": 35002},
+    "D": {"mode": "RAW", "local": 35004, "peer": 35005}
+  },
+  "collect": "A",
+  "diagnostics": [["A", 4097, 1792, 1800, 35003]],
+  "rules": [
+    {"from": "A", "frame": "Motion", "group": "DRIVE", "targets": "BC", "to": 817, "min": 20},
+    {"from": "A", "id": 803, "length": 64, "in": "BRS", "targets": "B", "group": "BODY"},
+    {"from": "C", "id": 816, "length": 2, "targets": "A", "group": "BODY", "bits": [4, 8, 0, 1]},
+    {"from": "D", "id": 818, "length": 1, "targets": "A", "group": "ENERGY", "every": 100, "ttl": 250}
+  ]
+}

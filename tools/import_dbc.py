@@ -1,4 +1,4 @@
-"""Convert a classic CAN DBC and optional role bindings to the NCU read-only matrix."""
+"""Convert a CAN or CAN FD DBC and optional role bindings to the NCU read-only matrix."""
 import argparse
 import json
 import math
@@ -14,8 +14,9 @@ def convert(dbc, mapping):
     bindings = json.loads(mapping.read_text()) if mapping else {}
     rows, ids, names = [], set(), set()
     for message in database.messages:
-        if (message.is_extended_frame or message.is_fd or message.frame_id in ids
-                or not 1 <= message.length <= 8 or message.is_multiplexed()):
+        if (message.is_extended_frame or message.frame_id in ids
+                or not (1 <= message.length <= 8 or message.is_fd and message.length in (12, 16, 20, 24, 32, 48, 64))
+                or message.is_multiplexed()):
             raise ValueError(f"Unsupported message {message.name}")
         ids.add(message.frame_id)
         for signal in message.signals:
@@ -41,10 +42,10 @@ def convert(dbc, mapping):
                 raise ValueError(f"Invalid conversion for {name}")
             rows.append(" ".join(map(str, [message.frame_id, message.length, name, signal.start,
                         signal.length, int(signal.byte_order == "big_endian"), int(signal.is_signed),
-                        *numbers, timeout, role])))
+                        *numbers, timeout, role, int(message.is_fd)])))
     if bindings.keys() - names or not 1 <= len(rows) <= 4096:
         raise ValueError("Unknown mapping or signal count outside 1..4096")
-    return f"NCU1 {len(rows)}\n" + "\n".join(rows) + "\n"
+    return f"NCU2 {len(rows)}\n" + "\n".join(rows) + "\n"
 
 
 if __name__ == "__main__":

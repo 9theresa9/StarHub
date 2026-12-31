@@ -1,11 +1,7 @@
 #pragma once
-#include "BSW/Communication/types.hpp"
-#include "BSW/Communication/cansm.hpp"
-#include <variant>
+#include "Platform/Linux/can/frame_port.hpp"
 
 namespace cp::host {
-using CanInput = std::variant<bsw::Frame, bsw::BusEvent>;
-void bind_can(int fd, const char *name, bool tx);
-std::optional<CanInput> read_can(int fd, bool isotp);
-bool write_can(int fd, const bsw::Frame &frame);
+std::unique_ptr<FramePort> open_socketcan(const PortBinding &binding);
+std::unique_ptr<FramePort> open_udp(const PortBinding &binding);
 }

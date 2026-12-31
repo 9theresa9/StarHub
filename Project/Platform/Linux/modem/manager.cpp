@@ -1,4 +1,5 @@
 #include "Platform/Linux/modem/manager.hpp"
+#include "Platform/Linux/os/thread.hpp"
 #include "RTE/runtime.hpp"
 #include <memory>
 #include <stdexcept>
@@ -131,6 +132,7 @@ public:
 }
 
 Manager::Manager(const ModemConfig &config) : worker([this, config] {
+	name_thread("sh-modem");
 	SessionBus session(config);
 	while (auto request = requests.pop()) {
 		try {

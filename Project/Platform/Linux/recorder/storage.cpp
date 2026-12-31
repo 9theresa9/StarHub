@@ -1,4 +1,5 @@
 #include "Platform/Linux/recorder/recorder.hpp"
+#include "Platform/Linux/os/thread.hpp"
 #include <cerrno>
 #include <cstdio>
 #include <fcntl.h>
@@ -14,11 +15,20 @@ namespace cp::host {
 static constexpr std::string_view header =
 	"time,clock,ifindex,channel,direction,id,extended,kind,dlc,length,fd_flags,data\n";
 
+/** @brief 生成滚动分段名称。
+ * @param[in] index 从零开始的段号
+ * @return 相对记录目录的文件名
+ */
 static std::string segment(unsigned index)
 {
 	return "ncu-can-" + std::to_string(index) + ".csv";
 }
 
+/** @brief 处理信号中断和短写。
+ * @param[in] fd 目标描述符
+ * @param[in] row 待写字节
+ * @return 完整写入时为真
+ */
 static bool write_all(int fd, std::string_view row)
 {
 	while (!row.empty()) {
@@ -34,6 +44,11 @@ static bool write_all(int fd, std::string_view row)
 	return true;
 }
 
+/** @brief 轮转前检查已有分段的文件类型、所有权、权限及表头。
+ * @param[in] dir 私有目录描述符
+ * @param[in] index 分段编号
+ * @throws std::runtime_error 分段不可信
+ */
 static void validate(int dir, unsigned index)
 {
 	const int raw = openat(dir, segment(index).c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
@@ -50,6 +65,7 @@ static void validate(int dir, unsigned index)
 	}
 }
 
+/** @brief 同步旧段，创建新段并同步目录项。 */
 void Recorder::rotate()
 {
 	const int dir = directory.get();
@@ -81,8 +97,32 @@ void Recorder::rotate()
 	}
 }
 
-Recorder::Recorder(const RecorderConfig &config, bool live)
-	: cfg(config), directory(open(cfg.folder.c_str(), O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_CLOEXEC)),
+/** @brief 为每次绑定重新启用错误帧、时间戳和内核溢出计数。
+ * @throws std::system_error 创建、配置或绑定失败
+ */
+void Recorder::open_input()
+{
+	const int fd = input.emplace(socket(PF_CAN, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC, CAN_RAW)).get();
+	const int yes = 1, capacity = 4 * 1024 * 1024;
+	const can_err_mask_t mask = CAN_ERR_MASK;
+	check(setsockopt(fd, SOL_CAN_RAW, CAN_RAW_FD_FRAMES, &yes, sizeof(yes)));
+	check(setsockopt(fd, SOL_CAN_RAW, CAN_RAW_ERR_FILTER, &mask, sizeof(mask)));
+	check(setsockopt(fd, SOL_SOCKET, SO_TIMESTAMPNS, &yes, sizeof(yes)));
+	check(setsockopt(fd, SOL_SOCKET, SO_RXQ_OVFL, &yes, sizeof(yes)));
+	check(setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &capacity, sizeof(capacity)));
+	sockaddr_can any{};
+	any.can_family = AF_CAN;
+	check(bind(fd, reinterpret_cast<sockaddr *>(&any), sizeof(any)));
+	overflow = 0;
+	capture_online = true;
+}
+
+/** @brief 启动前验证目录和采集权限，在线模式由独立线程接管输入。
+ * @param[in] config 记录策略
+ * @param[in] online 是否采集真实套接字
+ */
+Recorder::Recorder(const RecorderConfig &config, bool online)
+	: cfg(config), live(online), directory(open(cfg.folder.c_str(), O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_CLOEXEC)),
 	  incident(cfg, directory.get(), header)
 {
 	struct stat info{};
@@ -99,24 +139,23 @@ Recorder::Recorder(const RecorderConfig &config, bool live)
 		validate(dir, i);
 	}
 	if (live) {
-		const int fd = input.emplace(socket(PF_CAN, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC, CAN_RAW)).get();
-		const int yes = 1, capacity = 4 * 1024 * 1024;
-		const can_err_mask_t mask = CAN_ERR_MASK;
-		check(setsockopt(fd, SOL_CAN_RAW, CAN_RAW_FD_FRAMES, &yes, sizeof(yes)));
-		check(setsockopt(fd, SOL_CAN_RAW, CAN_RAW_ERR_FILTER, &mask, sizeof(mask)));
-		check(setsockopt(fd, SOL_SOCKET, SO_TIMESTAMPNS, &yes, sizeof(yes)));
-		check(setsockopt(fd, SOL_SOCKET, SO_RXQ_OVFL, &yes, sizeof(yes)));
-		check(setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &capacity, sizeof(capacity)));
-		sockaddr_can any{};
-		any.can_family = AF_CAN;
-		check(bind(fd, reinterpret_cast<sockaddr *>(&any), sizeof(any)));
-	}
-	if (input) {
-		reader = std::jthread([this](std::stop_token stop) { capture(stop); });
-		writer = std::jthread([this] { store(); });
+		open_input();
+		reader = std::jthread([this](std::stop_token stop) {
+			name_thread("sh-capture");
+			capture(stop);
+		});
+		writer = std::jthread([this] {
+			name_thread("sh-record");
+			store();
+		});
 	}
 }
 
+/** @brief 将有效字节长度映射为线上长度码。
+ * @param[in] frame 内核上报的帧
+ * @param[in] fd 是否为 CAN FD
+ * @return 保留经典帧扩展长度码的 DLC
+ */
 static unsigned dlc(const canfd_frame &frame, bool fd)
 {
 	if (!fd) {
@@ -130,6 +169,10 @@ static unsigned dlc(const canfd_frame &frame, bool fd)
 	return code;
 }
 
+/** @brief 将一条记录写入事件窗口及当前分段。
+ * @param[in] entry 原始帧和时间戳
+ * @return 成功写入时为真
+ */
 bool Recorder::append(const Entry &entry)
 {
 	const auto &frame = entry.frame;
@@ -183,11 +226,11 @@ bool Recorder::append(const Entry &entry)
 	return true;
 }
 
+/** @brief 单线程排空队列并定期同步，写盘失败后停止追加。 */
 void Recorder::store()
 {
 	using Clock = std::chrono::steady_clock;
 	auto sync = Clock::now() + std::chrono::seconds(1);
-	bool failed = false;
 	bool drained = false;
 	bool dirty = false;
 	std::uint64_t losses = 0;
@@ -200,7 +243,7 @@ void Recorder::store()
 		try {
 			if (cfg.event_frames) {
 				const auto total = dropped.load() + kernel_lost.load() + errors.load();
-				if (losses != total || failed) {
+				if (losses != total || write_failed.load()) {
 					incident.gap(entry ? entry->at : Incident::now());
 					losses = total;
 				}
@@ -210,8 +253,8 @@ void Recorder::store()
 			} else if (entry && entry->trigger != Trigger::none) {
 				incident.trigger(entry->trigger, entry->at);
 			} else if (entry) {
-				if (failed || !append(*entry)) {
-					failed = true;
+				if (write_failed.load() || !append(*entry)) {
+					write_failed = true;
 					++errors;
 				} else {
 					dirty = true;
@@ -222,11 +265,12 @@ void Recorder::store()
 				dirty = false;
 			}
 		} catch (const std::exception &) {
-			failed = true;
+			write_failed = true;
 			++errors;
 		}
 	}
 	if (file && fdatasync(file->get())) {
+		write_failed = true;
 		++errors;
 	}
 }

@@ -4,7 +4,7 @@
 <p align="center"><code>C++20</code> · <code>SocketCAN</code> · <code>AUTOSAR Classic 风格</code> · Linux x86_64</p>
 <p align="center"><a href="#用途">用途</a> · <a href="#功能">功能</a> · <a href="#运行方式">运行方式</a> · <a href="#快速开始">快速开始</a> · <a href="docs/README.md">开发与验证</a></p>
 
-> **开发中** · 可以用合成车型离线回放，也可以接入 Linux 虚拟总线。以下示例已用 [f100865 的 GitHub 程序包](https://github.com/9theresa9/StarHub/actions/runs/52765650807) 验证。实车适配和最坏时延仍待验证。
+> **合成台架验证通过** · 验证分支 [verify/gateway-20270101](https://github.com/9theresa9/StarHub/tree/verify/gateway-20270101) 的 [d3bd4b0](https://github.com/9theresa9/StarHub/commit/d3bd4b0e8a5340198d5c198c034bf7589e582c65) 已通过 [Linux NCU 53018623080](https://github.com/9theresa9/StarHub/actions/runs/53018623080)。主机和 ASan/UBSan 各 29/29。结果只对应此提交，尚未上实车。
 
 ## 用途
 
@@ -21,37 +21,69 @@
 
 ## 运行方式
 
-**离线回放**是默认模式。`tbox` 从标准输入逐行读取命令，`gateway` 是它的兼容入口。`TICK` 控制虚拟时间，便于重复观察超时、重试和休眠。
+**离线回放**是默认模式。`tbox` 从标准输入逐行读取命令。`TICK` 控制虚拟时间，便于重复观察超时、重试和休眠。
 
 **在线台架**通过 [SocketCAN 和 ISO-TP](docs/interfaces/supervision.md) 接入虚拟总线，也可单独运行[车载以太网实验](docs/interfaces/ethernet.md)，学习 VLAN、SOME/IP-SD 和 DoIP。[CAN 记录仪](docs/interfaces/recorder.md)独立采集报文，不要求先导入 DBC。
 
 **产品通信**可选择 HTTPS、MQTTS 或 BLE GATT。三种通道共用[登录、心跳、上报和回执逻辑](docs/interfaces/communication.md)。外部通信、记录仪和下行命令默认关闭。
 
+**构建目标**包括最小网关 `gateway_core`、完整产品 `tbox` 和独立外设采样程序 `gateway_sample`。只学路由可以从[三总线回放](docs/interfaces/routing.md)开始。迁移旧版时先看[接口变更表](docs/interfaces/migration.md)。
+
 项目采用手写的 AUTOSAR Classic 风格分层。Linux 提供设备、线程与调度能力。当前示例用于学习和台架验证，尚未完成 AUTOSAR 一致性或量产认证。
 
 ## 快速开始
 
-在 Ubuntu 24.04 x86_64 上安装并登录 GitHub CLI。项目只在 [GitHub Actions](https://github.com/9theresa9/StarHub/actions/workflows/linux.yml) 编译。以下命令从仓库根目录下载现成程序包，校验文件和提交号后运行。
+项目仅由 GitHub Actions 的 [Linux NCU](.github/workflows/linux.yml) 编译。禁止本地编译、配置 CMake 或运行基于编译器的检查。以下命令只下载已构建的 Linux x86_64 产物并离线回放。
+
+在 Ubuntu 24.04 x86_64 上准备已登录的 GitHub CLI、`tar` 和 `sha256sum`。完整产品运行需要 libsodium、libsystemd、libcurl、libmosquitto、zlib 和 OpenSSL。请在仓库根目录用没有遗留 `NCU_*` 配置的终端执行。程序包解到仓库外的独立临时目录，保留已有 `dist/` 基线。
 
 ```sh
 set -e
-RUN_ID=52765650807
-SHA=$(gh run view "$RUN_ID" --repo 9theresa9/StarHub --json headSha --jq .headSha)
-mkdir -p dist
-gh run download "$RUN_ID" --repo 9theresa9/StarHub --name "ncu-linux-x86_64-$SHA" --dir dist
-(cd dist && sha256sum -c SHA256SUMS && tar -xzf ncu-linux-x86_64.tar.gz && test "$(cat REVISION)" = "$SHA") &&
-  ./dist/tbox < tests/fixtures/demo.in
+REPO=9theresa9/StarHub
+RUN_ID=53018623080
+SHA=d3bd4b0e8a5340198d5c198c034bf7589e582c65
+BUILD_SHA=$SHA
+test "$(gh run view "$RUN_ID" -R "$REPO" --json headSha --jq .headSha)" = "$SHA"
+test "$(gh run view "$RUN_ID" -R "$REPO" --json conclusion --jq .conclusion)" = success
+STARHUB_BIN=$(mktemp -d /tmp/starhub-bin.XXXXXXXX)
+export STARHUB_BIN
+gh run download "$RUN_ID" -R "$REPO" -n "ncu-linux-x86_64-$BUILD_SHA" --dir "$STARHUB_BIN"
+(
+  cd "$STARHUB_BIN"
+  sha256sum -c SHA256SUMS
+  tar -xzf ncu-linux-x86_64.tar.gz tbox gateway_core gateway_sample REVISION
+  test "$(cat REVISION)" = "$BUILD_SHA"
+)
+printf 'STARHUB_BIN=%s\n' "$STARHUB_BIN"
+"$STARHUB_BIN/tbox" < tests/fixtures/demo.in
 ```
 
-请使用空的 `dist` 目录。程序包保留 14 天，过期后可将 `RUN_ID` 换成有可下载产物的 Linux NCU 运行编号。程序依赖 libsodium、libsystemd、libcurl、libmosquitto、zlib 和 OpenSSL。
+后续示例沿用同一终端的 `STARHUB_BIN`。换终端时将它设为上面打印的目录。只做离线实验无需启动 `gateway_sample`。工作流设置产物保留期为 14 天，若已过期，可使用已核验的同版归档。[构建组合](docs/architecture/gateway-template.md#构建组合)列出可选传输依赖。
 
 1. 看 `TX B`。只有 `123` 和 `125` 发往 B 口，`124` 被过滤。
 2. 看 `UPLOAD`。第一次是 `seq=1 retry=0`，三秒后出现 `seq=1 retry=1`。
-3. 看最后的 `STATUS`。`rx=3 tx=2 unmatched=1 collected=1` 分别对应接收、转发、未匹配和信号采集。
+3. 看最后的 `STATUS`。`rx=3`、`tx=2`、`unmatched=1`、`collected=1` 分别对应接收、转发、未匹配和信号采集。
 4. 想单独看车速，在超时前读取状态即可。
 
 ```sh
-printf 'CAN A 123#0102\nSTATUS\n' | ./dist/tbox
+printf 'CAN A 123#0102\nSTATUS\n' | "$STARHUB_BIN/tbox"
 ```
 
+### 改用其他运行的产物
+
+选择成功的 Linux NCU 运行，替换 `RUN_ID` 和完整的分支提交号 `SHA`，并使用对应版本的测试样例。
+
+- 手动运行或推送到 `main` 时，保留 `BUILD_SHA=$SHA`。
+- PR 运行的 `headSha` 指向分支提交，工作流用测试合并提交命名产物并写入 `REVISION`。将 `BUILD_SHA` 设为该次运行产物名中 `ncu-linux-x86_64-` 后的完整提交号。下载前用 `gh api "repos/$REPO/git/commits/$BUILD_SHA" --jq '.parents[].sha'` 核对两个父提交，依次为该次运行的目标分支提交和 `$SHA`。
+
+## 如何读性能结果
+
+在本次 CI 的同机对照中，混合 CAN 文本回放吞吐较父提交提高 46.3%。串行 SOME/IP 吞吐在 CI 下降 15.8%，本地用另一基线复测下降 0.2%。双 vCAN 时延 P99 从上轮 280 µs 升至 912 µs。宿主机和负载差异尚未排除，详见[测量口径与验证边界](docs/verification/review.md)。这些数据不能推算实车带宽或最坏时延。
+
 源码导航 · [启动装配](Project/System/ecum.cpp) · [帧路由](Project/BSW/Communication/pdur.cpp) · [信号解析](Project/BSW/Communication/com.cpp) · [运行时](Project/RTE/runtime.cpp) · [统一通信](Project/Platform/Linux/communication/client.cpp) · [工程分层](docs/architecture/project-layout.md) · [验证记录](docs/verification/review.md)
+
+## 开源与协作
+
+StarHub 的自有代码和文档采用 [MIT 许可证](LICENSE)。复制或分发软件及其实质性部分时，请保留版权和许可声明。第三方组件沿用各自的许可证，详见[第三方声明](THIRD_PARTY_NOTICES.md)。
+
+提交改动前请阅读[贡献指南](CONTRIBUTING.md)。发现安全问题时，请按[安全反馈说明](SECURITY.md)私下报告。

@@ -1,6 +1,8 @@
 # 乘用车信号接口
 
-[配置表](../../Project/Config/vehicle_profile/generic.cpp) 与 [Com 解码器](../../Project/BSW/Communication/com.cpp) 不依赖 DBC 文件。当前使用合成数据，均为从 A 到 B 的标准数据帧。路由表只允许同一 ID 出现一次，要求长度一致。仅转发的帧不会进入采集。其他通道、扩展、错误及远程帧被拒绝。
+示例沿用[快速开始](../../README.md#快速开始)中校验过的 `STARHUB_BIN` 目录。
+
+[配置表](../../Project/Config/vehicle_profile/generic.cpp) 和 [Com](../../Project/BSW/Communication/com.cpp) 定义合成车型。默认 A 到 B，允许独立替换[路由与接口](routing.md)。使用标准数据帧，错误帧单独处理，扩展帧和远程帧不转发。
 
 | ID | 路由组 | 长度 | 字段 | 范围与有效期 |
 |---|---|---|---|---|
@@ -17,10 +19,10 @@ Field 支持 1 至 32 位的有符号与无符号字段。Intel 起始位为最�
 
 ## 导入车型 DBC
 
-[离线工具](../../tools/import_dbc.py)使用 [cantools 40.2.1](https://pypi.org/project/cantools/40.2.1/) 解析 DBC。运行端只需要生成的文本矩阵。使用 GitHub 产物和示例可直接执行以下验证。
+[离线工具](../../tools/import_dbc.py)使用 [cantools 40.2.1](https://pypi.org/project/cantools/40.2.1/) 解析 DBC。运行端只需要生成的文本矩阵。信号矩阵统一采用 `NCU2`，每行末尾的 0 表示经典 CAN，1 表示 CAN FD。请配合包含[接口变更](migration.md)的新版 GitHub 产物验证，旧基线包不能读取此样例。
 
 ```sh
-NCU_SIGNALS=tests/fixtures/passenger.signals ./dist/tbox <<'INPUT'
+NCU_SIGNALS=tests/fixtures/passenger.signals "$STARHUB_BIN/tbox" <<'INPUT'
 CAN A 321#100EFFF6
 SIGNAL Motion.Speed
 SIGNAL Motion.Temperature
@@ -39,6 +41,6 @@ python3 tools/import_dbc.py tests/fixtures/passenger.dbc /tmp/passenger.signals 
 
 - [绑定示例](../../tests/fixtures/passenger.json)按消息名和信号名指定 role、timeout_ms 和 fallback。未指定绑定时所有信号均可按名称查询，业务角色需要显式绑定。
 - speed 使用 km/h，换算后四舍五入至 0.01 km/h。soc 使用百分比，charge 与 alarms 为无量纲整数。各角色全局唯一。告警与 SOC 必须在同一帧且有效期一致。有效期 1 至 60000 ms。
-- [运行时矩阵](../../Project/BSW/Communication/database.cpp)支持最多 4096 个信号，文件最大 2 MiB。每条消息为 11 位标准 ID、1 至 8 字节。支持多信号、Intel、Motorola、有符号整数和浮点比例。拒绝复用、CAN FD、扩展帧、浮点原始字段、重叠位及超出 32 位的信号。文件错误时启动失败。
+- [运行时矩阵](../../Project/BSW/Communication/database.cpp)支持最多 4096 个信号，文件最大 2 MiB。每条消息为 11 位标准 ID。经典帧为 1 至 8 字节，明确标记的 FD 消息可使用合法长度至 64 字节，见[FD 矩阵](gateway-extensions.md#车型配置生成)。支持多信号、Intel、Motorola、有符号整数和浮点比例。拒绝复用、扩展帧、浮点原始字段、重叠位及超出 32 位的信号。文件错误时启动失败。
 - `SIGNAL 消息.信号` 输出 MISSING、VALID、INVALID 或 STALE。只有 VALID 参与应用计算，其他质量返回绑定的替代值，默认 −1。
-- 启用导入表后替换默认合成矩阵，匹配的帧仅采集，转发计入 blocked。独立[整车记录仪](recorder.md)仍捕获可见原始流量。
+- 启用导入表后替换默认合成矩阵，未设置显式许可时只采集，命中帧计入 observed。使用 `NCU_ROUTES` 可独立配置采集与转发。独立[整车记录仪](recorder.md)仍捕获可见原始流量。

@@ -1,11 +1,16 @@
 #include "BSW/Communication/database.hpp"
 #include "BSW/Communication/com.hpp"
 #include <cmath>
+#include <bitset>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 
 namespace cp::bsw {
+/** @brief 统一拒绝不满足矩阵约束的输入。
+ * @param[in] ok 本项校验结果
+ * @throws std::invalid_argument 任一字段非法
+ */
 static void require(bool ok)
 {
 	if (!ok) {
@@ -13,22 +18,28 @@ static void require(bool ok)
 	}
 }
 
+/** @brief 启动时验证信号范围、重叠、单位和业务角色唯一性。
+ * @param[in] data 由 DBC 导入工具生成的 NCU2 矩阵
+ */
 Database::Database(std::string_view data)
 {
 	std::istringstream in{std::string(data)};
 	std::string version;
 	unsigned count = 0;
 	in >> version >> count;
-	require(version == "NCU1" && count && count <= 4096);
+	require(version == "NCU2" && count && count <= 4096);
 	std::set<std::string> names, bindings;
-	std::map<unsigned, std::uint64_t> occupied;
+	std::map<unsigned, std::bitset<512>> occupied;
 	for (unsigned i = 0; i < count; ++i) {
 		unsigned id, length, motorola, sign;
 		Entry item{};
 		auto &field = item.field;
 		require(bool(in >> id >> length >> item.name >> field.start >> field.width >> motorola >> sign
 			>> item.factor >> item.offset >> item.low >> item.high >> item.fallback >> item.timeout >> item.role));
-		require(id < 2048 && length && length <= 8 && motorola <= 1 && sign <= 1 &&
+		unsigned fd = 0;
+		require(bool(in >> fd) && fd <= 1);
+		require(id < 2048 && length && valid_length(fd ? Format::fd : Format::classic, length) &&
+			motorola <= 1 && sign <= 1 &&
 			field.width && field.width <= 32 && item.timeout && item.timeout <= 60000 &&
 			item.factor != 0 && item.low <= item.high && item.name.size() <= 96 &&
 			item.name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.") == item.name.npos &&
@@ -40,13 +51,14 @@ Database::Database(std::string_view data)
 		field.order = motorola ? Order::motorola : Order::intel;
 		field.signed_value = sign != 0;
 		auto &message = messages[id];
-		require(!message.length || message.length == length);
+		require(!message.length || (message.length == length && message.fd == bool(fd)));
+		message.fd = bool(fd);
 		message.length = length;
 		auto &mask = occupied[id];
 		auto pos = field.start;
 		for (unsigned bit = 0; bit < field.width; ++bit) {
-			require(pos < length * 8 && !(mask & (std::uint64_t{1} << pos)));
-			mask |= std::uint64_t{1} << pos;
+			require(pos < length * 8 && !mask.test(pos));
+			mask.set(pos);
 			pos = next_bit(pos, field.order);
 		}
 		message.fields.push_back(std::move(item));
@@ -56,6 +68,11 @@ Database::Database(std::string_view data)
 	for (const auto &[id, message] : messages) {
 		Millis alarm = 0, soc = 0;
 		for (const auto &field : message.fields) {
+			if (field.role != "raw") {
+				const auto role = field.role == "speed" ? Signal::speed :
+					field.role == "charge" ? Signal::charging : Signal::battery;
+				roles[static_cast<unsigned>(role)] = true;
+			}
 			if (field.role == "alarms") {
 				alarm = field.timeout;
 			} else if (field.role == "soc") {
@@ -66,21 +83,22 @@ Database::Database(std::string_view data)
 	}
 }
 
-RouteResult Database::receive(const Frame &frame, bool awake, Millis now)
+/** @brief 仅更新信号质量与采样值，不参与网关发送决策。
+ * @param[in] frame 已由 CanIf 校验的帧
+ * @param[in] now 单调时间，单位毫秒
+ * @return 未命中、长度异常或本次采集结果
+ */
+Collection Database::receive(const Frame &frame, Millis now)
 {
 	const auto match = messages.find(frame.id);
 	if (match == messages.end()) {
-		return {RouteState::unmatched};
+		return {};
 	}
 	auto &message = match->second;
-	if (frame.length != message.length) {
-		return {RouteState::bad_length};
+	if (message.fd != (frame.format != Format::classic) || frame.length != message.length) {
+		return {DecodeState::bad_length};
 	}
-	RouteResult result{RouteState::blocked};
-	if (!awake) {
-		return result;
-	}
-	result.collected = true;
+	Collection result{DecodeState::collected};
 	const auto data = std::span(frame.data).first(frame.length);
 	int flags = 0;
 	for (auto &entry : message.fields) {
@@ -110,16 +128,22 @@ RouteResult Database::receive(const Frame &frame, bool awake, Millis now)
 	return result;
 }
 
-std::string Database::query(std::string_view name, Millis now) const
+/** @brief 读取物理量并根据采样期限标注质量。
+ * @param[in] name 信号全名
+ * @param[in] now 单调时间，单位毫秒
+ * @param[in] online 采集通道是否可用
+ * @return 名称未知返回空，样本无效或过期时使用替代值
+ */
+std::string Database::query(std::string_view name, Millis now, bool online) const
 {
 	for (const auto &[id, message] : messages) {
 		for (const auto &entry : message.fields) {
 			if (name == entry.name) {
-				const char *quality = !entry.until ? "MISSING" : now >= entry.until ? "STALE" :
-					entry.valid ? "VALID" : "INVALID";
+				static constexpr std::array labels{"OFFLINE", "MISSING", "STALE", "INVALID", "VALID"};
+				const auto state = quality(online, entry.until, entry.valid, now);
 				std::ostringstream out;
-				out << "SIGNAL " << name << " quality=" << quality << " value="
-				    << (entry.valid && now < entry.until ? entry.value : entry.fallback);
+				out << "SIGNAL " << name << " quality=" << labels.at(static_cast<std::size_t>(state))
+				    << " value=" << (state == SignalQuality::valid ? entry.value : entry.fallback);
 				return out.str();
 			}
 		}
@@ -127,6 +151,7 @@ std::string Database::query(std::string_view name, Millis now) const
 	return {};
 }
 
+/** @brief 清空全部信号的有效期，休眠唤醒后必须重新采样。 */
 void Database::invalidate()
 {
 	for (auto &[id, message] : messages) {

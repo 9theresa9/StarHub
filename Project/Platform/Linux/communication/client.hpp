@@ -2,7 +2,7 @@
 #include "Platform/Linux/cloud/identity.hpp"
 #include "Platform/Linux/communication/transport.hpp"
 #include "Platform/Linux/os/bounded_queue.hpp"
-#include "RTE/runtime.hpp"
+#include "RTE/session_port.hpp"
 #include <atomic>
 #include <memory>
 #include <thread>
@@ -31,27 +31,31 @@ class SessionClient {
 	BoundedQueue<Completion, 4> results;
 	BoundedQueue<Credentials, 1> loaded;
 	Credentials active, candidate;
-	std::atomic<std::uint64_t> epoch{0};
-	std::uint64_t failures = 0, rejected = 0, confirmed = 0;
+	std::atomic<std::uint64_t> epoch{0}, lost_results{0};
+	std::uint64_t seen_losses = 0, failures = 0, rejected = 0, confirmed = 0;
 	std::uint64_t generation = 1, reload_failures = 0;
 	std::string_view reload_state = "idle";
 	Millis next_login = 0, backoff = 1000, next_check;
 	std::optional<Millis> poll_sent;
+	std::optional<SessionRequest> deferred; ///< 只保留当前会话的一个待提交请求
+	std::uint64_t required = 0;
 	Millis next_poll = 0;
 	bool asleep = false, blocked = false;
 	std::jthread worker;
 	void run();
 	void reset();
-	void offline(Runtime &rt);
-	void update_identity(Runtime &rt);
+	void offline(SessionPort &rt);
+	void update_identity(SessionPort &rt);
 	void rollback();
 public:
 	explicit SessionClient(const CommunicationConfig &config);
 	~SessionClient();
-	void update(Runtime &rt);
-	void flush(Runtime &rt);
+	void update(SessionPort &rt);
+	void flush(SessionPort &rt, std::uint64_t ticket, std::uint64_t durable);
 	bool reload();
 	std::string certificate_status() const;
+	bool retrying(Millis now) const { return blocked || now < next_login; }
+	std::uint64_t failure_count() const { return failures; }
 	std::string status() const;
 };
 }

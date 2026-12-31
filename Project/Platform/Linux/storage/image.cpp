@@ -5,6 +5,10 @@
 #include <exception>
 
 namespace cp::host {
+/** @brief 从指定的固件、签名和公钥文件验证升级包。
+ * @param[in] files 三个输入文件的位置
+ * @return 文件缺失、读取错误或验证失败均返回假
+ */
 bool signed_image(const ImageFiles &files)
 {
 	if (files.image.empty() || files.signature.empty() || files.public_key.empty()) {

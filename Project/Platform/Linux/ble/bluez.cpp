@@ -1,4 +1,5 @@
 #include "Platform/Linux/ble/bluez.hpp"
+#include "Platform/Linux/os/thread.hpp"
 #include "Platform/Linux/ble/connection.hpp"
 #include "RTE/runtime.hpp"
 #include <algorithm>
@@ -63,6 +64,7 @@ static PeripheralSample battery(const char *path)
 }
 
 Bluez::Bluez(const std::string &path) : worker([this, path] {
+	name_thread("sh-ble");
 	while (requests.pop()) {
 		replies.push(battery(path.c_str()));
 	}

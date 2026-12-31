@@ -17,13 +17,16 @@ class Database {
 	};
 	struct Message {
 		unsigned length = 0;
+		bool fd = false;
 		std::vector<Entry> fields;
 	};
 	std::map<unsigned, Message> messages;
+	SignalMask roles{};
 public:
 	explicit Database(std::string_view data);
-	RouteResult receive(const Frame &frame, bool awake, Millis now);
-	std::string query(std::string_view name, Millis now) const;
+	Collection receive(const Frame &frame, Millis now);
+	std::string query(std::string_view name, Millis now, bool online = true) const;
 	void invalidate();
+	const SignalMask &bindings() const { return roles; }
 };
 }

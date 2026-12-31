@@ -1,6 +1,36 @@
 # Linux 原生版本验证记录
 
-项目在 GitHub Actions 的 Ubuntu 24.04 环境中编译和验证。常规及 ASan/UBSan 两组使用相同的 CTest 套件，另有独立 vcan 任务。按[下载说明](../../README.md#github-编译与下载)核对运行编号、程序包摘要和提交号。
+## 当前验证结果
+
+[Linux NCU 53018623080](https://github.com/9theresa9/StarHub/actions/runs/53018623080) 在 Ubuntu 24.04 x86_64 上完成四项任务。验证分支为 [verify/gateway-20270101](https://github.com/9theresa9/StarHub/tree/verify/gateway-20270101)，目标提交为 [d3bd4b0e8a5340198d5c198c034bf7589e582c65](https://github.com/9theresa9/StarHub/commit/d3bd4b0e8a5340198d5c198c034bf7589e582c65)。结论仅适用于该提交，不能据此判定其他分支或后续工作区通过。全部为合成数据、模拟设备、回环或虚拟网络测试，尚未上实车。
+
+| 任务 | 本次结果 | 可核对的产物 |
+|---|---|---|
+| [host](https://github.com/9theresa9/StarHub/actions/runs/53018623080/job/164165993213) | 最小网关 12/12，精简产品 5/5，独立以太网 1/1，完整产品 29/29，完整套件无跳过 | `tests-host/results.xml`、`measurements-host` |
+| [sanitizers](https://github.com/9theresa9/StarHub/actions/runs/53018623080/job/164165993905) | 同一完整套件开启 ASan 和 UBSan 后 29/29，无跳过 | `tests-sanitizers/results.xml` |
+| [vcan](https://github.com/9theresa9/StarHub/actions/runs/53018623080/job/164165993643) | SocketCAN、ISO-TP、热插拔、记录仪、慢盘、VLAN、SOME/IP-SD 和 gPTP 观测通过 | `measurements-vcan/vcan.log`、`ethernet.log` |
+| [quality](https://github.com/9theresa9/StarHub/actions/runs/53018623080/job/164165993858) | DBC 对照、Cppcheck、17 项插桩测试、模拟 BlueZ 和队列 Helgrind 通过。行覆盖率 80.4%，分支覆盖率 56.8% | `quality` 中的覆盖率、分析日志和依赖清单 |
+
+按[快速开始](../../README.md#快速开始)获取 `ncu-linux-x86_64-<完整 SHA>`。本次压缩包 `ncu-linux-x86_64.tar.gz` 的 SHA-256 为 `18aca2676aa6dea56786da95ba22474c0a415f27ef9b7f2dde997791040c9fd5`。下载后已核对摘要和 `REVISION`，用现成程序运行最小回放、21 项产品回放和 10 项路由用例。另用固定种子 20270101 对比 `81e5535` 与 `d3bd4b0` 的 20,001 条合成输入，包含 3,714 条拒绝输入。标准输出、错误输出和退出码一致。上述本地复核与 CTest 的计数口径不同。
+
+### 性能和未决问题
+
+下表为同一轮 CI 中对父提交 `e009830` 和验证提交的五轮交替测量中位数。父提交已包含上轮记录仪测试与静态分析兼容性修复。每轮 CAN 文本回放 30 万帧，包含进程、解析和输出开销。
+
+| 负载 | e009830 | d3bd4b0 | 变化 |
+|---|---:|---:|---:|
+| 混合回放（帧/秒） | 3,388,650 | 4,958,940 | +46.3% |
+| 纯转发回放（帧/秒） | 2,463,799 | 3,552,890 | +44.2% |
+| 过滤回放（帧/秒） | 4,036,440 | 6,164,549 | +52.7% |
+| 串行 SOME/IP（次/秒） | 17,965.2 | 15,132.1 | -15.8% |
+| 流水线 SOME/IP（次/秒） | 78,653.9 | 77,481.9 | -1.5% |
+
+- **串行 SOME/IP** 在 GitHub CI 下降 15.8%。本地回环使用另一组已校验产物，`81e5535` 为 14,025.7 次/秒，`d3bd4b0` 为 13,995.6 次/秒，变化为 -0.2%。两组对照提交和环境不同，波动原因仍未确定。
+- **双 vCAN** 在[上轮运行](https://github.com/9theresa9/StarHub/actions/runs/53004336866/job/164118148155)与本轮各采集 8,192 个时延样本，P99 从 280 µs 升至 912 µs。两轮宿主机负载未固定，需在相同硬件、调度和流量条件下复测。该值与离线回放吞吐描述不同路径。
+- **慢盘注入**期间核对 2,049 帧，内核丢帧计数为 0。另一次 30 秒混合负载完成 602 个监督周期，无超期，峰值 RSS 为 20,612 KiB。该混合负载的 `forwarded_copies=0`，不能用于判断 CAN 转发丢帧率。
+- **历史基线**的本地同机对照使用 `f100865` 与 `d3bd4b0`。混合回放提高 2.1%，纯转发回放仍低 8.5%，过滤回放提高 8.8%。这组数据不能与 CI 父提交对照混算，尚无实车最坏时延或量产能力结论。
+
+## 云端测试范围
 
 [云端集成测试](../../tests/integration/test_cloud.py) 使用临时 CA、独立设备证书、回环 HTTPS 服务和 Mosquitto。覆盖身份错配、权限拒绝、登录及心跳、HTTPS 证书名称不匹配、错序和过期 ACK、坐标开关、加密补传及 MQTT 应用回执。云通信第一轮的[工作流记录](https://github.com/9theresa9/StarHub/actions/runs/52695306027)包含三项检查。后续结果以目标提交的运行记录为准。
 
@@ -8,7 +38,7 @@
 
 - [产品测试](../../tests/integration/test_product.py)包括多信号解析、无效配置和质量转换、低压恢复、行程结束重启补传、虚拟模组断网重拨及缺失模组时的控制可用性。真实运营商接入尚未验收。
 - [记录仪验证](../../tests/integration/test_vcan.py)在独立命名空间内比对双通道原始数据，含标准帧、扩展帧、RTR、错误帧及 64 字节 CAN FD。回放测试还覆盖 4 KiB 分段、保留数量、拒绝符号链接和跨进程归档完整性。
-- quality 比对 cantools 转换输出，运行 Cppcheck 默认错误检查、带原子计数的 gcovr 覆盖率和独立无覆盖率插桩的 Helgrind 队列并发测试。覆盖率统计限定 Project 源码，执行 signals、queue、layers、replay、native、product、ethernet。并发检测范围仅为固定队列测试。host 与 sanitizers 另运行 cloud。sanitizers 开启 ASan、泄漏检测和 UBSan。
+- quality 比对 cantools 转换输出，运行 Cppcheck 默认错误检查、带原子计数的 gcovr 覆盖率和独立无覆盖率插桩的 Helgrind 队列并发测试。覆盖率统计限定 Project 源码，执行[工作流](../../.github/workflows/linux.yml)选定的 17 项 CTest 和模拟 BlueZ 用例。并发检测范围仅为固定队列测试。host 与 sanitizers 另运行 cloud。sanitizers 开启 ASan、泄漏检测和 UBSan。
 - quality 产物包含覆盖率 HTML/XML、Cppcheck 输出、Helgrind 日志、直接构建依赖的版本与许可证文本、Python 工具清单及转换矩阵。许可证检查验证声明存在，仍需人工审核再分发条件。性能中位数低于父提交的 80% 时给出警告，内容不一致则测试失败。
 
 ## 证书生命周期验收
@@ -20,6 +50,28 @@
 [以太网集成测试](../../tests/integration/test_ethernet.py)用 Python 标准库独立编码校验 SOME/IP 双向认证和 P05。覆盖无效配置、篡改、重复、跨号、回绕、进程重启、热换钥和空闲断开。DoIP 覆盖分片、粘包、路由拒绝、会话隔离、诊断写入拒绝和超长帧断开。
 
 Linux NCU 每次运行的 host 任务在相同运行器编译第一父提交，执行[对比脚本](../../tests/integration/benchmark.py)。要求两个版本都支持相同的台架协议。五轮交替执行取中位数，校验两版输出一致。CAN 回放每轮 30 万帧，白名单转发、错误通道和未匹配各占三分之一。SOME/IP 每轮预热一次，再分别验证 2048 次串行快照和每批 32 条的流水线快照。结果包含主机调度、进程通信和客户端校验成本，不能推算物理总线带宽或整车最坏时延。
+
+### 历史回退与优化路径
+
+[首轮 Linux NCU](https://github.com/9theresa9/StarHub/actions/runs/53004336866/job/164118148213) 的混合回放从 `fd2fb89` 的 493 万帧/秒降至 `81e5535` 的 376 万帧/秒，触发低于父提交 80% 的告警。下表是修改前在同一台本地机器上分负载复现的结果。两份输入程序均来自 GitHub Actions。`f100865` 到 `fd2fb89` 只改了文档。每组五轮交替取中位数，包含文本解析和管道读写。
+
+| 负载 | f100865 帧/秒 | 81e5535 帧/秒 | 预期 TX 行数 |
+|---|---:|---:|---:|
+| replay 混合 | 1,464,100 | 1,115,443 | 100,000 |
+| replay_tx 仅转发 | 961,944 | 648,924 | 300,000 |
+| replay_filter 入口拒绝和未匹配 | 1,416,695 | 1,052,085 | 0 |
+
+下列命令仅用于复现历史回退，假定保留了 `dist/tbox` 的 `f100865` 基线及 `81e5535` 归档。复测新版时用 `"$STARHUB_BIN/tbox"` 作为第二个程序。
+
+```sh
+python3 -B tests/integration/benchmark.py dist/tbox dist/verify-81e55350/ncu-linux-x86_64-*/tbox --replay-only
+```
+
+此次修改保留原有混合输入和告警阈值。回放入口按 `command → Runtime::can → Runtime::dispatch(scope)` 逐帧处理。首条有效输入执行完整调度。随后同一虚拟时刻的纯路由帧可省略产品任务，车辆样本或信号撤销仍会触发应用调度。每条命令仍先检查持久化，再交付输出，下一条可回收已消费批次的容量。IPC 异步回复继续独占各自的消息。无周期路由和网络管理时，PduR 跳过期限状态比较，最小间隔仍由接收路径检查。
+
+本次 [bench 调度计数](../../tests/unit/test_bench.cpp)和[回放输出顺序](../../tests/integration/test_replay.py)均已通过。三组吞吐及不同基线的比较见[当前验证结果](#当前验证结果)。
+
+### 更早的以太网与回放测量
 
 [GitHub 对比记录](https://github.com/9theresa9/StarHub/actions/runs/52703143993/job/163107151123)比较引入以太网的 `0e5b601` 和优化后的 `70d5dd3`。两版回放输出逐字节相同，认证快照解码结果相同。
 
@@ -53,12 +105,12 @@ vcan 任务还会通过[独立网络命名空间](../../tools/test-ethernet.sh)�
 ## 台架复现
 
 ```sh
-./dist/tbox < tests/fixtures/tbox.in
+"$STARHUB_BIN/tbox" < tests/fixtures/tbox.in
 ```
 
 常驻服务另开终端运行 `python3 tools/bench.py < tests/fixtures/tbox.in`。两种模式都观察到 3 帧转发，6 条记录全部获得 ACK，剩余队列为 0，速度 513、SOC 80、充电状态 2、定位有效。该场景中的 ACK 由台架提供。
 
-运行 `./dist/tbox < tests/fixtures/diagnostics.in` 可复现[分组转发与诊断查询](../interfaces/diagnostics.md)。确认 rx=4、tx=2、tx_fail=1、blocked=1、collected=2，故障恢复后 faults=0、history=8，最后一行为 SELFTEST PASS。
+运行 `"$STARHUB_BIN/tbox" < tests/fixtures/diagnostics.in` 可复现[分组转发与诊断查询](../interfaces/diagnostics.md)。确认 rx=4、tx=2、tx_fail=1、blocked=1、collected=2，故障恢复后 faults=0、history=8，最后一行为 SELFTEST PASS。
 
 ## 评审边界
 

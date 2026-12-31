@@ -13,6 +13,10 @@
 #include <utility>
 
 namespace cp::host {
+/** @brief 判断恢复候选文件是否存在。
+ * @param[in] path 主文件或待发布文件
+ * @return 仅文件不存在时返回假，其他异常终止恢复
+ */
 static bool exists(const std::string &path)
 {
 	struct stat st{};
@@ -28,12 +32,21 @@ static bool exists(const std::string &path)
 	return false;
 }
 
+/** @brief 取得用于同步目录项的描述符。
+ * @param[in] path 目标文件路径
+ * @return 由调用者独占的目录描述符
+ */
 static Fd open_parent(const std::string &path)
 {
 	const auto folder = std::filesystem::path(path).parent_path();
 	return Fd(open(folder.empty() ? "." : folder.c_str(), O_DIRECTORY | O_RDONLY | O_CLOEXEC));
 }
 
+/** @brief 把已同步的临时版本替换为主文件并同步目录。
+ * @param[in] pending 恢复候选路径
+ * @param[in] path 主文件路径
+ * @param[in] dir 主文件所在目录
+ */
 static void publish(const std::string &pending, const std::string &path, const Fd &dir)
 {
 	if (rename(pending.c_str(), path.c_str()) || fsync(dir.get())) {
@@ -41,11 +54,20 @@ static void publish(const std::string &pending, const std::string &path, const F
 	}
 }
 
+/** @brief 检查以太网候选密钥是否与存档共用。
+ * @param[in] candidate 待安装的密钥
+ * @return 与已配置的存档密钥相同时返回真
+ */
 bool Storage::uses_key(const bsw::Key &candidate) const
 {
 	return key && sodium_memcmp(key->data(), candidate.data(), crypto_auth_KEYBYTES) == 0;
 }
 
+/** @brief 独占存档并校验设备绑定、认证块及恢复序号。
+ * @param[in,out] state 待恢复的持久状态
+ * @param[in] settings 存储和通信配置
+ * @note 诊断块通过校验后才允许发布恢复文件
+ */
 Storage::Storage(bsw::NvM &state, const Settings &settings) : memory(state)
 {
 	bsw::crypto_init();
@@ -103,13 +125,24 @@ void Storage::finish_recovery()
 	}
 }
 
-/** @brief 仅已同步且发布为 pending 的文件参与重启恢复。随机临时文件不参与选举。 */
-void Storage::commit() const
+/** @brief 单写者取得完整状态，后续变更独立标脏。
+ * @return 与本代提交绑定的不可变编码
+ */
+std::string Storage::capture()
 {
-	if (!memory.changed || path.empty()) {
-		return;
-	}
-	auto block = bsw::protect(binding + memory.encode(), key ? &*key : nullptr);
+	auto data = memory.encode();
+	memory.changed = false;
+	return data;
+}
+
+/** @brief 仅已同步且发布为 pending 的文件参与重启恢复。
+ * @param[in] snapshot 从调度线程移交的一致状态
+ * @throws std::runtime_error 写入、同步或原子发布失败
+ * @note 不读取活动内存，路径、密钥及绑定在启动结束后只读。
+ */
+void Storage::persist(const std::string &snapshot) const
+{
+	auto block = bsw::protect(binding + snapshot, key ? &*key : nullptr);
 	const auto dir = open_parent(path);
 	auto tmp = path + ".XXXXXX";
 	Fd fd(mkostemp(tmp.data(), O_CLOEXEC));
@@ -133,6 +166,5 @@ void Storage::commit() const
 		throw std::runtime_error("directory sync failed");
 	}
 	publish(pending, path, dir);
-	memory.changed = false;
 }
 }

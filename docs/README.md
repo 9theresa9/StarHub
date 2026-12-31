@@ -1,9 +1,20 @@
 # Linux NCU 评审索引
 
-本版交付一个 Linux 原生程序。嵌入式工程仅提供业务需求线索。仓库内不包含固件源码、启动任务、MCU 兼容层和原工程的测试桩。回放与常驻服务使用同一个 RTE 和同一套应用组件。
+[当前验证记录](verification/review.md)对应 `verify/gateway-20270101` 的 `d3bd4b0`。[Linux NCU 53018623080](https://github.com/9theresa9/StarHub/actions/runs/53018623080) 四项任务通过，主机与 ASan/UBSan 各 29/29。验证使用合成数据、回环和虚拟网络，尚未上实车。早期阶段的数字保留作历史对照。
+
+先按[快速开始](../README.md#快速开始)下载并校验程序包。实验命令从仓库根目录执行，`$STARHUB_BIN` 指向解包目录。旧版 `dist/` 仅用于标明版本的历史对照。
+
+从 [基线问题和分阶段方案](architecture/gateway-review.md)、[模块职责与调用链](architecture/gateway-template.md)、[CAN 路由配置](interfaces/routing.md) 和 [网关实验手册](verification/gateway-lab.md) 开始。以下材料补充完整产品接口与台架约定。
 
 | 建议顺序 | 评审材料 | 关注点 |
 |---|---|---|
+| 接口清理 | [迁移表与优化清单](interfaces/migration.md) | 入口、配置、命令、矩阵格式与风险 |
+| 本轮修改 | [调度和端口回归](verification/gateway-scheduling.md) | 失效、限频、批处理、换表及验证边界 |
+| 网关回归 | [周期、采集与失效验证](verification/gateway-regression.md) | 调度、故障、配置恢复和升级互锁 |
+| 四阶段改造 | [四阶段改造与验证边界](verification/four-stages.md) | 端口、Linux 故障、以太网、质量与旧版测量 |
+| 故障实验 | [端口恢复与多 ECU 联调](verification/port-recovery.md) | 启动配置、退避、调度、审计及 systemd 示例 |
+| 通用端口 | [装配方式与替换实验](architecture/ports.md) | 驱动、通信、诊断、存储、外设的契约和边界 |
+| 网关扩展 | [FD、SOME/IP、诊断桥、生成器与硬件](interfaces/gateway-extensions.md) | 配置、调用链、台架实验及未验证项 |
 | 入口 | [目录分层与模块归属](architecture/project-layout.md) | 文件放在哪里，哪些层可以相互引用 |
 | 1 | [总体架构](architecture/ncu-framework.md) | SWC、RTE、BSW 的所有权及 Linux 调度 |
 | 2 | [功能覆盖](architecture/tbox-scope.md) | 各应用已实现的逻辑及剩余工作 |

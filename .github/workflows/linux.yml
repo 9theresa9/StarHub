@@ -26,15 +26,36 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      - name: Verify standalone gateway before installing product libraries
+        if: matrix.check == 'host'
+        run: |
+          cmake -S . -B minimal -DNCU_BUILD_TBOX=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build minimal --parallel 2
+          ctest --test-dir minimal --output-on-failure
       - name: Install Linux dependencies
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libsodium-dev zlib1g-dev libsystemd-dev ninja-build iproute2 \
             libcurl4-openssl-dev libssl-dev libmosquitto-dev mosquitto mosquitto-clients
+      - name: Verify product without optional transports
+        if: matrix.check == 'host'
+        run: |
+          cmake -S . -B lean -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DNCU_WITH_HTTPS=OFF -DNCU_WITH_MQTTS=OFF -DNCU_WITH_BLE=OFF
+          cmake --build lean --parallel 2
+          readelf -d lean/tbox > lean/needed.txt
+          if grep -E 'NEEDED.*lib(curl|mosquitto)' lean/needed.txt; then exit 1; fi
+          ctest --test-dir lean --output-on-failure -R '^(transport|runtime|product|native|replay)$'
       - name: Configure C++20
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DNCU_SANITIZE=${{ matrix.check == 'sanitizers' && 'ON' || 'OFF' }}
+      - name: Verify standalone Ethernet libraries
+        if: matrix.check == 'host'
+        run: |
+          cmake -S . -B ethernet-only -G Ninja -DNCU_BUILD_TBOX=OFF -DNCU_BUILD_ETHERNET=ON
+          cmake --build ethernet-only --target ncu_linux_ethernet test_protocols --parallel 2
+          ctest --test-dir ethernet-only --output-on-failure -R '^protocols$'
       - name: Build
         run: cmake --build build --parallel 2
       - name: Unit, layer and integration tests
@@ -51,13 +72,15 @@ jobs:
           fi
           sudo modprobe vcan
           sudo modprobe can-isotp
-          tools/test-vcan.sh
+          set -o pipefail
+          tools/test-vcan.sh | tee build/vcan.log
       - name: VLAN, SOME/IP-SD and gPTP in isolated namespaces
         if: matrix.check == 'vcan'
         run: |
           sudo apt-get install -y --no-install-recommends linuxptp
           sudo modprobe 8021q
-          tools/test-ethernet.sh
+          set -o pipefail
+          tools/test-ethernet.sh | tee build/ethernet.log
       - name: Upload test results
         if: always() && matrix.check != 'vcan'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -66,7 +89,7 @@ jobs:
           path: build/results.xml
           retention-days: 14
           if-no-files-found: warn
-      - name: Compare throughput with first parent
+      - name: Compare throughput and IPC latency with first parent
         if: matrix.check == 'host'
         run: |
           set -o pipefail
@@ -76,18 +99,41 @@ jobs:
           git archive HEAD^ | tar -x -C "$parent"
           cmake -S "$parent" -B "$parent/build" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF
           cmake --build "$parent/build" --target tbox --parallel 2
-          python3 tests/integration/benchmark.py "$parent/build/tbox" build/tbox | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 tests/integration/benchmark.py "$parent/build/tbox" build/tbox | tee -a "$GITHUB_STEP_SUMMARY" build/throughput.log
+          for count in 0 32 256; do
+            build/test_route_cost "$count" | tee -a build/route-cost.log
+          done
+          for binary in "$parent/build/tbox" build/tbox; do
+            echo "IPC latency for $binary"
+            python3 tests/integration/latency.py "$binary" | tee -a build/latency.jsonl
+          done
       - name: Concurrent CAN, DoIP and authenticated snapshot soak
         if: matrix.check == 'host'
         env:
           SECONDS_TO_TEST: ${{ inputs.soak_seconds || 30 }}
-        run: python3 tests/integration/soak.py build/tbox "$SECONDS_TO_TEST"
+        run: |
+          set -o pipefail
+          python3 tests/integration/soak.py build/tbox "$SECONDS_TO_TEST" | tee build/soak.log
+      - name: Preserve measurement logs
+        if: always() && matrix.check != 'sanitizers'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: measurements-${{ matrix.check }}
+          path: |
+            build/throughput.log
+            build/route-cost.log
+            build/latency.jsonl
+            build/soak.log
+            build/vcan.log
+            build/ethernet.log
+          retention-days: 14
+          if-no-files-found: warn
       - name: Package Linux binaries
         if: matrix.check == 'host'
         run: |
           mkdir -p dist
           printf '%s\n' "$GITHUB_SHA" > build/REVISION
-          tar -czf dist/ncu-linux-x86_64.tar.gz -C build tbox gateway REVISION
+          tar -czf dist/ncu-linux-x86_64.tar.gz -C build tbox gateway_core gateway_sample REVISION
           cd dist
           sha256sum ncu-linux-x86_64.tar.gz > SHA256SUMS
       - name: Upload Linux binaries
@@ -119,6 +165,8 @@ jobs:
           python3 tools/check-dependencies.py
           python3 tools/import_dbc.py tests/fixtures/passenger.dbc quality/passenger.signals --map tests/fixtures/passenger.json
           diff -u tests/fixtures/passenger.signals quality/passenger.signals
+          python3 tools/import_dbc.py tests/fixtures/fd.dbc quality/fd.signals
+          diff -u tests/fixtures/fd.signals quality/fd.signals
           python3 tests/integration/test_recording_tools.py
           pip list --format=json >quality/python-tools.json
       - name: Static analysis
@@ -129,7 +177,7 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="--coverage -fprofile-update=atomic"
           cmake --build build --parallel 2
-          ctest --test-dir build --output-on-failure -R '^(signals|layers|queue|native|replay|commands|product|ethernet)$'
+          ctest --test-dir build --output-on-failure -R '^(signals|layers|queue|update|ports|transport|native|replay|commands|product|ethernet|gateway|routes|policy|relay|device|core_replay)$'
           dbus-run-session -- python3 tests/integration/test_bluez.py build/tbox
           gcovr --root . --filter 'Project/' --html-details quality/coverage.html --xml quality/coverage.xml --print-summary
       - name: Check queue synchronization

@@ -1,5 +1,7 @@
 # BLE 通信与外设采集
 
+示例沿用[快速开始](../../README.md#快速开始)中校验过的 `STARHUB_BIN` 目录。
+
 ## GATT 业务传输
 
 使用[统一会话](communication.md)，T-Box 作为 GATT 客户端。对端需作为 GATT 服务端提供项目专用的可读写特征。配置示例中的地址、特征路径和密钥文件需要替换。首次配对和信任设置由系统完成。
@@ -9,7 +11,7 @@ export NCU_BACKEND=service NCU_TRANSPORT=ble NCU_DEVICE_ID=car01
 export NCU_OUTBOX=/var/lib/ncu/car01.queue NCU_KEY_FILE=/etc/ncu/outbox.key
 export NCU_BLE_ADAPTER=0 NCU_BLE_DEVICE=AA:BB:CC:DD:EE:FF
 export NCU_BLE_ENDPOINT=service000a/char000b NCU_BLE_KEY=/etc/ncu/ble.key
-./dist/tbox
+"$STARHUB_BIN/tbox"
 ```
 
 另一终端使用 `printf 'COMM\nSTATUS\n' | python3 tools/bench.py`。`NCU_BLE_KEY` 为双方预置的独立 32 字节随机密钥文件，使用绝对路径，进程用户持有，权限 0600。不要复用存储密钥。发布时必须另外落实密钥分发和轮换。BLE 不使用 TLS 换证。该模式不会自动读取电量。
@@ -29,10 +31,10 @@ export NCU_BLE_ENDPOINT=service000a/char000b NCU_BLE_KEY=/etc/ncu/ble.key
 
 ```sh
 NCU_BACKEND=service NCU_BLE=bluez NCU_BLE_ADAPTER=0 \
-  NCU_BLE_DEVICE=AA:BB:CC:DD:EE:FF ./dist/tbox
+  NCU_BLE_DEVICE=AA:BB:CC:DD:EE:FF "$STARHUB_BIN/tbox"
 ```
 
-另一终端运行 `printf 'PERIPHERAL\n' | python3 tools/bench.py`。设备地址要求大写十六进制，适配器编号为 0 至 255，默认 0。设备地址不会通过查询输出。当前实现读取 BlueZ 提供的电量，无法由此判断设备的实际无线承载或测量时间。旧台架命令 `BLE` 保留为 `PERIPHERAL` 的兼容别名。
+另一终端运行 `printf 'PERIPHERAL\n' | python3 tools/bench.py`。设备地址要求大写十六进制，适配器编号为 0 至 255，默认 0。设备地址不会通过查询输出。当前实现读取 BlueZ 提供的电量，无法由此判断设备的实际无线承载或测量时间。
 
 ### 电量数据路径和故障
 
@@ -53,7 +55,7 @@ NCU_BACKEND=service NCU_BLE=bluez NCU_BLE_ADAPTER=0 \
 ### 电量回放
 
 ```sh
-printf 'PERIPHERAL UP\nPERIPHERAL SAMPLE 12\nPERIPHERAL\nTICK 15000\nPERIPHERAL\nPERIPHERAL DOWN\nPERIPHERAL\n' | NCU_BLE=virtual ./dist/tbox
+printf 'PERIPHERAL UP\nPERIPHERAL SAMPLE 12\nPERIPHERAL\nTICK 15000\nPERIPHERAL\nPERIPHERAL DOWN\nPERIPHERAL\n' | NCU_BLE=virtual "$STARHUB_BIN/tbox"
 ```
 
 依次得到 READY、STALE 和 OFFLINE。仅 virtual 接受 UP、SAMPLE 和 DOWN，SAMPLE 表示一次成功观测，可直接进入 READY。GitHub 的[隔离总线测试](../../tests/integration/test_bluez.py)模拟 BlueZ 属性和连接方法，验证授权、重连和异常值。实际无线距离、干扰、配对密钥管理和休眠功耗仍需实车硬件验证。

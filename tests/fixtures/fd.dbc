@@ -1,0 +1,12 @@
+VERSION "FD bench"
+
+NS_ :
+BS_:
+BU_: Vehicle NCU
+
+BO_ 803 Bulk: 64 Vehicle
+ SG_ LastByte : 504|8@1+ (1,0) [0|255] "" NCU
+
+BA_DEF_ BO_ "VFrameFormat" ENUM "StandardCAN","ExtendedCAN","reserved","J1939PG","reserved","reserved","reserved","reserved","reserved","reserved","reserved","reserved","reserved","reserved","StandardCAN_FD","ExtendedCAN_FD";
+BA_DEF_DEF_ "VFrameFormat" "StandardCAN";
+BA_ "VFrameFormat" BO_ 803 14;

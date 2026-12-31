@@ -6,8 +6,8 @@
 |---|---|---|
 | [整车记录](../interfaces/recorder.md) | 全接口被动采集、经典 CAN 和 CAN FD 原始帧、循环及归档、溢出计数 | 目标硬件满载、硬件时间戳、掉电保护、介质寿命 |
 | [蜂窝承载](../interfaces/power-cellular.md) | 4G/5G 虚拟模组、ModemManager 与 NetworkManager 适配、弱网与重拨 | 实体 SIM、模组及运营商网络验证 |
-| 整车网络 | CanSM 双通道故障隔离与重启确认、标准帧白名单、驱动/车身/能源分组转发、独立采集、DBC 离线导入、合成信号矩阵、超时与错误计数 | 实车 DBC 验证、CAN FD 网关转发、网络管理、CAN 侧 E2E 和 SecOC、物理控制器恢复 |
-| [车载以太网](../interfaces/ethernet.md) | 回环 TCP、VLAN 绑定、SOME/IP-SD 查找与应答、gPTP 观测、SOME/IP 车辆快照、P05、SecOC 认证与重放拒绝、单槽 KeyM 换钥、DoIP 只读诊断 | 事件订阅、DoIP 身份认证与完整路由管理、硬件时间戳、时钟校准、PHY 实车联调 |
+| 整车网络 | CanSM 最多八通道故障隔离与重启确认、标准帧白名单、驱动/车身/能源分组转发、独立采集、DBC 离线导入、合成信号矩阵、超时与错误计数 | 实车 DBC 验证、CAN FD 网关转发、网络管理、CAN 侧 E2E 和 SecOC、物理控制器恢复 |
+| [车载以太网](../interfaces/ethernet.md) | 回环 TCP、VLAN 绑定、SOME/IP-SD 查找与应答、gPTP 观测、SOME/IP 车辆快照、P05、SecOC 认证与重放拒绝、单槽 KeyM 换钥、DoIP 只读诊断 | 多用户订阅、DoIP 身份认证与完整路由管理、硬件时间戳、时钟校准、PHY 实车联调 |
 | 车辆与能源 | 速度、SOC、告警边沿、充电状态、供电保护、行程积分、超速和行程结束上报 | 里程校准、续航、预约充电、整车信号仲裁 |
 | 定位与运动 | GNSS 坐标、校验 GPRMC/GNRMC、围栏进出、三轴冲击事件 | 设备驱动、定位融合、授时、IMU 实测标定、事故判定 |
 | 模式管理 | WdgM 周期监控与 systemd 通知、点火、ACC、驻车、逻辑休眠、模拟网络与定时唤醒、SOS 唤醒和升级互锁 | 物理低功耗、硬件唤醒、独立看门狗 |

@@ -19,7 +19,13 @@ struct Transport {
 	virtual ~Transport() = default;
 	virtual Outcome exchange(Exchange &message) = 0;
 };
-std::unique_ptr<Transport> make_gatt(const GattEndpoint &endpoint);
+#if NCU_WITH_BLE
+std::unique_ptr<Transport> make_gatt(const CommunicationConfig &config);
+#endif
+#if NCU_WITH_HTTPS
 std::unique_ptr<Transport> make_https(const CommunicationConfig &config);
+#endif
+#if NCU_WITH_MQTTS
 std::unique_ptr<Transport> make_mqtt(const CommunicationConfig &config);
+#endif
 }

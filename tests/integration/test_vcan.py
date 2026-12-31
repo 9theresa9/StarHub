@@ -1,4 +1,4 @@
-"""Integration smoke test. Run only in an isolated namespace with fresh vcan0/1."""
+"""Integration smoke test. Run only in an isolated namespace with fresh vcan0/1/2."""
 import os
 from pathlib import Path
 import socket
@@ -9,7 +9,7 @@ import time
 
 from host import service, send
 
-for name in ("vcan0", "vcan1"):
+for name in ("vcan0", "vcan1", "vcan2"):
     if not (Path("/sys/devices/virtual/net") / name).is_dir():
         sys.exit(f"Missing virtual interface {name}")
 env = {k: v for k, v in os.environ.items() if not k.startswith("NCU_")}
@@ -77,7 +77,7 @@ with socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) as source, \
     diagnostic(tp, "1003", "5003003201F4")
     assert send(peer, "UDS 22F186") == "UDS 62F18601"
     diagnostic(tp, "22F186F189F1A0F1A1", "62F18603F1894E43552D484F53542D302E31F1A000000000F1A100000000")
-    diagnostic(tp, "190A", "590A21" + "".join(f"E100{i:02x}00" for i in range(1, 13)))
+    diagnostic(tp, "190A", "590A21" + "".join(f"E100{i:02x}00" for i in range(1, 19)))
     diagnostic(tp, "22FFFF", "7F2231")
     assert "rx=0 " in send(peer, "STATUS")
     for bus, name in [(sink, "B"), (source, "A")]:
@@ -175,3 +175,171 @@ with tempfile.TemporaryDirectory() as directory:
     assert all(r["channel"] == "vcan0" for r in rows[4:])
     assert [int.from_bytes(bytes.fromhex(r["data"]), "little") for r in rows[4:]] == list(range(4096))
     print("Recorder checked ISO-TP, gateway TX loopback and all 4096 frames during application sleep")
+
+
+fixtures = Path(__file__).resolve().parents[1] / "fixtures"
+with service(NCU_VCAN="1", NCU_ROUTES=str(fixtures / "central.routes"),
+             NCU_SIGNALS=str(fixtures / "passenger.signals")) as peer, \
+     socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) as a, \
+     socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) as b, \
+     socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) as c:
+    for bus, name in [(a, "vcan2"), (b, "vcan0"), (c, "vcan1")]:
+        bus.bind((name,))
+        bus.settimeout(1)
+    motion = bytes.fromhex("100EFFF6")
+    can_send(a, 0x321, motion)
+    for bus in (b, c):
+        assert bus.recv(16) == struct.pack("=IB3x8s", 0x321, 4, motion)
+    assert "quality=VALID value=36" in send(peer, "SIGNAL Motion.Speed")
+    can_send(b, 0x125, b"AB")
+    assert a.recv(16) == struct.pack("=IB3x8s", 0x125, 2, b"AB")
+    can_send(c, 0x126, b"CD")
+    assert b.recv(16) == struct.pack("=IB3x8s", 0x126, 2, b"CD")
+    time.sleep(0.05)
+    assert "rx=3 " in send(peer, "STATUS")
+    assert "forwarded_copies=4 " in send(peer, "METRICS")
+    print("Three remapped channels, independent DBC and no self-reception passed")
+
+
+# 使用独立线格式检查 64 字节 BRS 帧双向封装，错误事件号不得消耗会话号。
+with tempfile.TemporaryDirectory() as folder, \
+     socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as peer_udp, \
+     socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) as bus_fd:
+    policy = Path(folder) / "fd.routes"
+    policy.write_text("BUS A vcan0 FD\nUDP D 35201 35202 SOMEIP 5202 8102\n"
+                      "ROUTE A 323 64 BODY D IN=BRS\nROUTE D 324 64 BODY A IN=BRS\n")
+    peer_udp.bind(("127.0.0.1", 35202))
+    peer_udp.settimeout(2)
+    bus_fd.setsockopt(socket.SOL_CAN_RAW, socket.CAN_RAW_FD_FRAMES, 1)
+    bus_fd.bind(("vcan0",))
+    bus_fd.settimeout(2)
+    with service(NCU_VCAN="1", NCU_ROUTES=str(policy)) as peer:
+        payload = bytes(range(64))
+        bus_fd.send(struct.pack("=IBB2x64s", 0x323, 64, 1, payload))
+        header = struct.pack(">HHII4B", 0x5202, 0x8102, 76, 1, 1, 1, 2, 0)
+        assert peer_udp.recv(128) == header + struct.pack(">HBB", 0x323, 2, 64) + payload
+        response = header + struct.pack(">HBB", 0x324, 2, 64) + payload
+        peer_udp.sendto(response[:3] + b"\x03" + response[4:], ("127.0.0.1", 35201))
+        peer_udp.sendto(response, ("127.0.0.1", 35201))
+        ident, length, flags, body = struct.unpack("=IBB2x64s", bus_fd.recv(72))
+        assert (ident, length, flags & 1, body) == (0x324, 64, 1, payload)
+        assert "tunnel_invalid=1 " in send(peer, "METRICS")
+        assert "rx=2 " in send(peer, "STATUS")
+
+
+def exact(sock, size):
+    data = bytearray()
+    while len(data) < size:
+        chunk = sock.recv(size - len(data))
+        assert chunk, "unexpected diagnostic disconnect"
+        data.extend(chunk)
+    return bytes(data)
+
+
+def packet(kind, payload):
+    return struct.pack("!HHI", 0x02fd, kind, len(payload)) + payload
+
+
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp, \
+     socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as raw, \
+     socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) as source, \
+     socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) as sink, \
+     socket.socket(socket.AF_CAN, socket.SOCK_DGRAM, socket.CAN_ISOTP) as ecu:
+    udp.bind(("127.0.0.1", 35002))
+    raw.bind(("127.0.0.1", 35005))
+    for sock in (source, sink, ecu, raw, udp):
+        sock.settimeout(2)
+    for sock, name in ((source, "vcan0"), (sink, "vcan1")):
+        sock.setsockopt(socket.SOL_CAN_RAW, socket.CAN_RAW_FD_FRAMES, 1)
+        sock.bind((name,))
+    ecu.bind(("vcan0", 0x700, 0x708))
+    with tempfile.TemporaryDirectory() as state_dir, service(
+            NCU_VCAN="1", NCU_ROUTES=str(fixtures / "gateway.routes"),
+            NCU_ROUTE_STATE=str(Path(state_dir) / "active")) as peer:
+        assert "B=ACTIVE" in send(peer, "NETWORK")
+        payload = bytes(range(64))
+        source.send(struct.pack("=IBB2x64s", 0x323, 64, 1, payload))
+        for _ in range(10):
+            received = sink.recv(72)
+            if len(received) == 72:
+                break
+        ident, length, flags, body = struct.unpack("=IBB2x64s", received)
+        assert (ident, length, flags & 1, body) == (0x323, 64, 1, payload)
+        can_send(source, 0x321, motion)
+        notice = udp.recv(128)
+        assert notice == bytes.fromhex("5101800100000010000000010101020003310004") + motion, notice.hex()
+        message = bytes.fromhex("510180010000000e000000010101020003300002f00a")
+        udp.sendto(message, ("127.0.0.1", 35001))
+        assert source.recv(72) == struct.pack("=IB3x8s", 0x330, 1, b"\xaf")
+        udp.sendto(message, ("127.0.0.1", 35001))
+        raw.sendto(bytes.fromhex("0332000105"), ("127.0.0.1", 35004))
+        assert source.recv(72) == struct.pack("=IB3x8s", 0x332, 1, b"\x05")
+        with socket.create_connection(("127.0.0.1", 35003), timeout=4) as tester:
+            activate = packet(5, bytes.fromhex("0e000000000000"))
+            tester.sendall(activate[:4])
+            tester.sendall(activate[4:])
+            assert exact(tester, 17) == packet(6, bytes.fromhex("0e0010011000000000"))
+            request = packet(0x8001, bytes.fromhex("0e00100122f190"))
+            tester.sendall(request)
+            assert exact(tester, 13) == packet(0x8002, bytes.fromhex("10010e0000"))
+            assert ecu.recv(64) == bytes.fromhex("22f190")
+            pdu = bytes.fromhex("62f190") + b"BENCH123456789012"
+            ecu.send(pdu)
+            assert exact(tester, len(pdu) + 12) == packet(0x8001, bytes.fromhex("10010e00") + pdu)
+            tester.sendall(request)
+            assert ecu.recv(64) == bytes.fromhex("22f190")
+            assert exact(tester, 13) == packet(0x8002, bytes.fromhex("10010e0000"))
+            assert tester.recv(1) == b""
+        metrics = send(peer, "METRICS")
+        assert "diag_timeouts=1" in metrics and "tunnel_invalid=1" in metrics, metrics
+        assert "threads=" in send(peer, "RESOURCES")
+        assert "load_permille_A=" in metrics and "observed_tai_ns=" in metrics, metrics
+
+
+# 保持两个请求同时在途，以相反顺序应答。跨 ECU 目标必须拒绝。
+with tempfile.TemporaryDirectory() as directory, \
+     socket.socket(socket.AF_CAN, socket.SOCK_DGRAM, socket.CAN_ISOTP) as left, \
+     socket.socket(socket.AF_CAN, socket.SOCK_DGRAM, socket.CAN_ISOTP) as right, \
+     socket.socket(socket.AF_CAN, socket.SOCK_DGRAM, socket.CAN_ISOTP) as extra:
+    extra.bind(("vcan0", 0x710, 0x718))
+    extra.settimeout(2)
+    policy = Path(directory) / "dual.routes"
+    policy.write_text("BUS A vcan0\nBUS B vcan1\nDIAG A 1001 700 708 35101\nTARGET A 1003 710 718 35101\nDIAG B 1002 700 708 35102\n")
+    for ecu, channel in ((left, "vcan0"), (right, "vcan1")):
+        ecu.bind((channel, 0x700, 0x708))
+        ecu.settimeout(2)
+    with service(NCU_VCAN="1", NCU_ROUTES=str(policy)) as peer, \
+         socket.create_connection(("127.0.0.1", 35101), timeout=3) as first, \
+         socket.create_connection(("127.0.0.1", 35102), timeout=3) as second:
+        for client, addr in ((first, "1001"), (second, "1002")):
+            client.sendall(packet(5, bytes.fromhex("0e000000000000")))
+            assert exact(client, 17) == packet(6, bytes.fromhex("0e00" + addr + "1000000000"))
+        first.sendall(packet(0x8001, bytes.fromhex("0e00100222f190")))
+        assert exact(first, 13) == packet(0x8003, bytes.fromhex("10010e0003"))
+        for client, ecu, addr, did in ((first, left, "1001", "f190"), (second, right, "1002", "f186")):
+            client.sendall(packet(0x8001, bytes.fromhex("0e00" + addr + "22" + did)))
+            assert exact(client, 13) == packet(0x8002, bytes.fromhex(addr + "0e0000"))
+            assert ecu.recv(64) == bytes.fromhex("22" + did)
+        for client, ecu, addr, data in ((second, right, "1002", "62f18603"), (first, left, "1001", "62f190aa")):
+            ecu.send(bytes.fromhex(data))
+            assert exact(client, 16) == packet(0x8001, bytes.fromhex(addr + "0e00" + data))
+        first.sendall(packet(0x8001, bytes.fromhex("0e00100322f190")))
+        assert exact(first, 13) == packet(0x8002, bytes.fromhex("10030e0000"))
+        assert extra.recv(64) == bytes.fromhex("22f190")
+        extra.send(bytes.fromhex("62f190bb"))
+        assert exact(first, 16) == packet(0x8001, bytes.fromhex("10030e0062f190bb"))
+        metrics = send(peer, "METRICS")
+        for port in (35101, 35102):
+            assert f"diag_timeouts_{port}=0" in metrics, metrics
+
+
+# 无 A 通道的独立车型验证本地诊断绑定，原始路由不能旁收诊断数据。
+with tempfile.TemporaryDirectory() as directory:
+    policy = Path(directory) / "isotp.routes"
+    policy.write_text("BUS H vcan2\nCOLLECT H\nISOTP H 710 718\n")
+    with service(NCU_VCAN="1", NCU_ISOTP="1", NCU_ROUTES=str(policy)) as peer, \
+         socket.socket(socket.AF_CAN, socket.SOCK_DGRAM, socket.CAN_ISOTP) as tester:
+        tester.bind(("vcan2", 0x718, 0x710))
+        tester.settimeout(2)
+        diagnostic(tester, "22F186", "62F18601")
+        assert "rx=0 " in send(peer, "STATUS")
