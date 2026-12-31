@@ -79,6 +79,12 @@ def verify_shutdown(root, key, stage):
     assert f"depth={expected} " in run("STATUS\n", **options)
 
 
+def can_frame(identifier, data):
+    """Encode a classic SocketCAN frame with the actual payload length."""
+    assert len(data) <= 8
+    return struct.pack("=IB3x8s", identifier, len(data), data)
+
+
 def verify_recorder(root, *, disk_failure=False):
     root.mkdir(mode=0o700)
     fault = {"NCU_TEST_GATE": "fail"} if disk_failure else {}
@@ -95,7 +101,7 @@ def verify_recorder(root, *, disk_failure=False):
             source.bind(("vcan0",))
             sink.bind(("vcan1",))
             sink.settimeout(2)
-            frame = struct.pack("=IB3x8s", 0x125, b"\xab\xcd")
+            frame = can_frame(0x125, b"\xab\xcd")
             source.send(frame)
             assert sink.recv(16) == frame
         deadline = time.monotonic() + 3
@@ -162,7 +168,7 @@ def frame_pair(folder, vcan):
 def verify_frames(peer, source, sink, vcan):
     def pack(identifier, data):
         if vcan:
-            return struct.pack("=IB3x8s", identifier, 2, data)
+            return can_frame(identifier, data)
         return struct.pack("!HBB2s", identifier, 0, 2, data)
 
     sink.settimeout(1)

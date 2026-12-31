@@ -17,15 +17,20 @@ constexpr std::size_t bus_index(char bus)
 	return static_cast<std::size_t>(bus - 'A');
 }
 
-/** @brief 统一生成逻辑通道，容量在 RTE 帧契约处配置。 */
-inline constexpr auto bus_names = [] {
+/** @brief 根据 RTE 帧契约中的容量生成逻辑通道。
+ * @return 从 A 开始按下标递增的通道名表
+ */
+constexpr std::array<char, bus_limit> make_bus_names()
+{
 	static_assert(bus_limit > 0 && bus_limit <= 26);
 	std::array<char, bus_limit> names{};
 	for (std::size_t i = 0; i < names.size(); ++i) {
 		names[i] = static_cast<char>('A' + i);
 	}
 	return names;
-}();
+}
+
+inline constexpr auto bus_names = make_bus_names();
 
 enum class Medium { can, udp, someip, external };
 
