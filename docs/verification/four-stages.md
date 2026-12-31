@@ -77,6 +77,6 @@ python3 -B tools/source_metrics.py --tests
 
 ## 已验证范围与待测项
 
-项目仅在 GitHub Actions 编译。本次 [Linux NCU 53018623080](review.md) 已覆盖最小网关、独立以太网、精简与完整产品、Sanitizer、Helgrind、覆盖率、隔离网络和混合负载。已核对 JUnit、测量日志、产物提交号和校验和。工作流比较的是父提交 `e009830` 与 `d3bd4b0`。
+服务器本地可编译和测试，正式 CI 验收以目标提交的 Linux NCU 结果为准。本次 [Linux NCU 53018623080](review.md) 已覆盖最小网关、独立以太网、精简与完整产品、Sanitizer、Helgrind、覆盖率、隔离网络和混合负载。已核对 JUnit、测量日志、产物提交号和校验和。工作流比较的是父提交 `e009830` 与 `d3bd4b0`。
 
 记录仪套接字由采集线程独立重建，真实硬件拔插和故障恢复时延仍待验证。SD 仍只有一个回环订阅槽，DoIP 桥仅允许指定的只读请求，ARXML 仅限教学帧目录。实车 DBC、物理控制器、PHC、掉电恢复、整车压力与最坏时延均待台架验证。

@@ -69,4 +69,4 @@ StarHub/
 
 [分层构建清单](../../Project/CMakeLists.txt) 将网关、Linux CAN、诊断、安全、以太网、持久化和具体产品分开。新增实现文件需登记到唯一的目标。详见[构建组合](gateway-template.md#构建组合)。
 
-构建仅由 [Linux NCU](../../.github/workflows/linux.yml) 执行。按[通用端口](ports.md)选择 FramePort、Transport、DeviceInput::Driver 或 CheckpointPort，核对调用方、资源归属和完成条件。本地按 [AGENTS.md](../../AGENTS.md) 运行分层和规范脚本。测试样例放在 [tests/fixtures](../../tests/fixtures)，[验证记录](../verification/review.md)按提交列出结果。
+服务器本地可配置 CMake、编译、检查和测试，正式 CI 验收由 [Linux NCU](../../.github/workflows/linux.yml) 执行。按[通用端口](ports.md)选择 FramePort、Transport、DeviceInput::Driver 或 CheckpointPort，核对调用方、资源归属和完成条件。本地按 [AGENTS.md](../../AGENTS.md) 运行分层和规范脚本。测试样例放在 [tests/fixtures](../../tests/fixtures)，[验证记录](../verification/review.md)按提交列出结果。

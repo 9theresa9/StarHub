@@ -1,6 +1,6 @@
-# Current build policy · GitHub Actions only
+# 服务器本地构建与正式 CI 验收
 
-**仅通过 GitHub Actions 编译。** 只用 [Linux NCU](.github/workflows/linux.yml) 为目标提交构建和执行正式验证。禁止本地编译、本地 CMake 配置及任何基于编译器的检查（含仅语法检查）。本地可阅读源码、运行纯脚本检查和已核验的 Actions 产物。下载与校验见 [README 快速开始](README.md#快速开始)。
+**允许在服务器本地配置 CMake、编译、运行测试和执行基于编译器的检查（含语法检查）。** 本地验证用于开发和排错。正式 CI 验收以目标提交的 GitHub Actions [Linux NCU](.github/workflows/linux.yml) 结果为准。已有产物的下载与校验见 [README 快速开始](README.md#快速开始)。
 
 ## 仓库与分层
 
@@ -33,3 +33,7 @@ git diff --check
 分层脚本检查依赖、源文件登记和核心隔离。规范脚本只检查指定范围内的函数注释及分支格式，仍需人工检查契约语义。配置或工具改动可再运行 `python3 -B tests/unit/test_generator.py` 和 `python3 -B tests/unit/test_tools.py`。
 
 为行为变更补充 `tests/unit/` 或 `tests/integration/` 用例，合成输入放在 `tests/fixtures/`。正式结果以目标 SHA 的 Linux NCU 为准，分别核对 host、sanitizers、vcan、quality 与产物。记录运行链接、输入、预期、实际结果和未验证项，见[验证记录](docs/verification/review.md)。合成回放和虚拟网络数据不能作为实车或硬实时结论。
+
+## PR 合并与清理
+
+审查无未解决问题且最终提交的 Linux NCU 全部通过后，锁定已验证的提交合并 PR。合并后立即将本地 `main` 快进到 `origin/main`，核对提交一致后移除本次 PR 的临时 worktree 并删除已合并的本地源分支，只保留最新的 `main`。按[贡献指南](CONTRIBUTING.md#合并后同步与清理)处理未保存的改动或分支分歧。

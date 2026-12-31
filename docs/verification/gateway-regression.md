@@ -38,7 +38,7 @@
 
 ## 用验证分支产物复核
 
-以下命令使用[快速开始](../../README.md#快速开始)解包的 `d3bd4b0` 及对应测试脚本。需要同版本运行库与测试依赖。故障注入程序 `test_slow_io` 只在 CI 测试中使用，不随程序包分发。
+以下命令使用[快速开始](../../README.md#快速开始)解包的 `d3bd4b0` 及对应测试脚本。需要同版本运行库与测试依赖。故障注入程序 `test_slow_io` 不随程序包分发。服务器本地和 CI 均可在启用测试的完整产品构建中通过 `pressure` 用例运行它。
 
 ```sh
 python3 -B tests/integration/test_core.py "$STARHUB_BIN/gateway_core"
