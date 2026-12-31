@@ -5,7 +5,7 @@
 ## 从目录定位功能
 
 ```text
-gateway-demo/
+StarHub/
 ├── main.cpp
 ├── CMakeLists.txt                  可执行程序、编译选项、CTest
 ├── Project/

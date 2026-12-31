@@ -1,58 +1,57 @@
-# Gateway Demo · Linux NCU
+<h1 align="center">StarHub · Linux 车载网关</h1>
 
-Linux C++20 T-Box 与单向 CAN 网关。支持[车载以太网台架](docs/interfaces/ethernet.md)上的 VLAN、SOME/IP-SD、认证快照和 DoIP 只读诊断，附 linuxptp 同步观测配置。应用服务、手写 RTE 和基础软件按 AUTOSAR Classic 职责分层。默认使用合成车型和离线回放。[统一通信接口](docs/interfaces/communication.md)支持 HTTPS、MQTTS 和 BLE GATT，支持[证书到期监测与在线换证](docs/interfaces/cloud.md#在线换证)。
+<p align="center"><b>从一帧 CAN 报文出发，在 Linux 上观察网关如何转发、解析和上报车辆数据。</b></p>
+<p align="center"><code>C++20</code> · <code>SocketCAN</code> · <code>AUTOSAR Classic 风格</code> · Linux x86_64</p>
+<p align="center"><a href="#用途">用途</a> · <a href="#功能">功能</a> · <a href="#运行方式">运行方式</a> · <a href="#快速开始">快速开始</a> · <a href="docs/README.md">开发与验证</a></p>
 
-## GitHub 编译与下载
+> **开发中** · 可以用合成车型离线回放，也可以接入 Linux 虚拟总线。以下示例已用 [f100865 的 GitHub 程序包](https://github.com/9theresa9/StarHub/actions/runs/52765650807) 验证。实车适配和最坏时延仍待验证。
 
-项目统一在 **GitHub Actions** 上编译。推送 main、提交拉取请求或手动触发 [Linux NCU](https://github.com/9theresa9/gateway-demo/actions/workflows/linux.yml) 后，选择目标提交的运行记录，检查 host、sanitizers、vcan 和 quality 四项结果。Artifacts 提供 JUnit、覆盖率、依赖清单和 Linux x86_64 程序包。保留期为 14 天。
+## 用途
 
-宿主机使用 Ubuntu 24.04，程序动态链接 libsodium、libsystemd、libcurl、libmosquitto、zlib 和 OpenSSL。以下命令在仓库根目录执行，使用已登录且能访问仓库的 GitHub CLI 下载指定运行的产物。将 RUN_ID 设为页面上的运行编号，使用空的 dist 目录。
+同一条总线上收到三帧报文，为什么只转发两帧，车速却只更新一次？在终端里回放 [demo.in](tests/fixtures/demo.in)，就能对照输入、转发结果和信号值，再看一次上报超时后，网关如何用原序号重试。整个实验无需车辆、CAN 适配器或云服务器。
 
-```sh
-SHA=$(gh run view "$RUN_ID" --json headSha --jq .headSha)
-gh run download "$RUN_ID" --name "ncu-linux-x86_64-$SHA" --dir dist
-(cd dist && sha256sum -c SHA256SUMS && tar -xzf ncu-linux-x86_64.tar.gz && test "$(cat REVISION)" = "$SHA")
-./dist/gateway < tests/fixtures/tbox.in
-./dist/tbox < tests/fixtures/diagnostics.in
-```
+## 功能
 
-校验文件可检测下载损坏。REVISION 记录对应提交，程序包未签名。两个入口使用同一程序。
+| ① 你做的操作 → | ② StarHub 的处理 → | ③ 你能看到的结果 |
+| :--- | :--- | :--- |
+| 输入 `CAN A 123#0102` | 检查转发白名单，按合成车型解析车速 | B 口输出 `TX B 123#0102`，`speed=513` 表示 5.13 km/h |
+| 把 ID 换成 `124`，保持数据不变 | 找不到匹配的转发规则 | B 口没有新报文，`unmatched` 增加 1 |
+| 登录后用 `TICK 3000` 推进时间，再输入 `ACK 1` | 超时后重发队头记录，收到对应回执后出队 | 两次 `UPLOAD` 使用同一序号，最后 `acked=1`、`depth=0` |
+| 回放 [诊断脚本](tests/fixtures/diagnostics.in) | 处理 UDS 请求，记录故障和冻结帧 | 可对照请求与应答查看诊断状态 |
 
-## 整车 CAN 记录仪
+## 运行方式
 
-[记录仪](docs/interfaces/recorder.md)独立于 DBC 及转发白名单，可见的 SocketCAN 总线均参与采集。默认关闭。以下命令开启全量归档，需监测独立存储的可用空间。
+**离线回放**是默认模式。`tbox` 从标准输入逐行读取命令，`gateway` 是它的兼容入口。`TICK` 控制虚拟时间，便于重复观察超时、重试和休眠。
 
-```sh
-install -d -m 700 "$HOME/ncu-can"
-NCU_BACKEND=service NCU_RECORD_DIR="$HOME/ncu-can" NCU_RECORD_FILES=0 ./dist/tbox
-```
+**在线台架**通过 [SocketCAN 和 ISO-TP](docs/interfaces/supervision.md) 接入虚拟总线，也可单独运行[车载以太网实验](docs/interfaces/ethernet.md)，学习 VLAN、SOME/IP-SD 和 DoIP。[CAN 记录仪](docs/interfaces/recorder.md)独立采集报文，不要求先导入 DBC。
 
-在另一终端运行 `printf 'RECORDER\n' | python3 tools/bench.py` 查看落盘和丢帧计数。详情见 [DBC 导入](docs/interfaces/vehicle-profile.md#导入车型-dbc)及[电源与蜂窝管理](docs/interfaces/power-cellular.md)。
+**产品通信**可选择 HTTPS、MQTTS 或 BLE GATT。三种通道共用[登录、心跳、上报和回执逻辑](docs/interfaces/communication.md)。外部通信、记录仪和下行命令默认关闭。
 
-设置 `NCU_EVENTS=1` 启用[事件片段、压缩及导出](docs/interfaces/recorder.md#事件片段)。支持手动标记、碰撞和 SOS，离线工具支持 ASC、BLF、MDF4 和 SFTP 下载。
+项目采用手写的 AUTOSAR Classic 风格分层。Linux 提供设备、线程与调度能力。当前示例用于学习和台架验证，尚未完成 AUTOSAR 一致性或量产认证。
 
-## 统一通信
+## 快速开始
 
-启动时通过 `NCU_TRANSPORT=https`、`mqtts` 或 `ble` 选择通道。登录、心跳、上报、业务回执和补传共用一套逻辑。用 `COMM` 查看通信统计，`STATUS` 查看会话与队列。详见[统一接口与通道切换](docs/interfaces/communication.md)、[TLS 配置](docs/interfaces/cloud.md)及[BLE 对端约定](docs/interfaces/ble.md)。
-
-可选[统一下行业务](docs/interfaces/commands.md)支持查询、上报周期设置、OTA 状态机和台架模拟寻车。默认关闭。三种传输使用同一套命令与权限配置。
-
-## BLE 传感器
-
-[BLE 接口](docs/interfaces/ble.md)支持通过 BlueZ 读取已配对设备的电量。以下回放无需蓝牙硬件。
+在 Ubuntu 24.04 x86_64 上安装并登录 GitHub CLI。项目只在 [GitHub Actions](https://github.com/9theresa9/StarHub/actions/workflows/linux.yml) 编译。以下命令从仓库根目录下载现成程序包，校验文件和提交号后运行。
 
 ```sh
-printf 'PERIPHERAL SAMPLE 12\nPERIPHERAL\nTICK 15000\nPERIPHERAL\n' | NCU_BLE=virtual ./dist/tbox
+set -e
+RUN_ID=52765650807
+SHA=$(gh run view "$RUN_ID" --repo 9theresa9/StarHub --json headSha --jq .headSha)
+mkdir -p dist
+gh run download "$RUN_ID" --repo 9theresa9/StarHub --name "ncu-linux-x86_64-$SHA" --dir dist
+(cd dist && sha256sum -c SHA256SUMS && tar -xzf ncu-linux-x86_64.tar.gz && test "$(cat REVISION)" = "$SHA") &&
+  ./dist/tbox < tests/fixtures/demo.in
 ```
 
-## 运行本机服务
+请使用空的 `dist` 目录。程序包保留 14 天，过期后可将 `RUN_ID` 换成有可下载产物的 Linux NCU 运行编号。程序依赖 libsodium、libsystemd、libcurl、libmosquitto、zlib 和 OpenSSL。
 
-在一个终端运行 `NCU_BACKEND=service ./dist/tbox`，另一个终端执行
+1. 看 `TX B`。只有 `123` 和 `125` 发往 B 口，`124` 被过滤。
+2. 看 `UPLOAD`。第一次是 `seq=1 retry=0`，三秒后出现 `seq=1 retry=1`。
+3. 看最后的 `STATUS`。`rx=3 tx=2 unmatched=1 collected=1` 分别对应接收、转发、未匹配和信号采集。
+4. 想单独看车速，在超时前读取状态即可。
 
 ```sh
-python3 tools/bench.py < tests/fixtures/tbox.in
+printf 'CAN A 123#0102\nSTATUS\n' | ./dist/tbox
 ```
 
-该示例只用于离线台架。启用实际传输后由选定对端提供登录和业务回执，本机控制端无法注入确认。
-
-[评审入口](docs/README.md) · [C++ 工程分层](docs/architecture/project-layout.md) · [总体架构](docs/architecture/ncu-framework.md) · [厂商与 CP 对照](docs/architecture/industry-alignment.md) · [诊断](docs/interfaces/diagnostics.md) · [运行配置](docs/interfaces/host.md) · [监控与恢复](docs/interfaces/supervision.md) · [验证范围](docs/verification/review.md)
+源码导航 · [启动装配](Project/System/ecum.cpp) · [帧路由](Project/BSW/Communication/pdur.cpp) · [信号解析](Project/BSW/Communication/com.cpp) · [运行时](Project/RTE/runtime.cpp) · [统一通信](Project/Platform/Linux/communication/client.cpp) · [工程分层](docs/architecture/project-layout.md) · [验证记录](docs/verification/review.md)
