@@ -61,7 +61,15 @@ public:
 	void log_overflow(std::uint64_t count) { log_drops = count; }
 	void tp_error() { ++tp_errors; }
 	void emit(std::string message) { output.push_back(std::move(message)); }
-	std::vector<std::string> drain() { return std::exchange(output, std::vector<std::string>{}); }
+	/** @brief 移交本轮输出，回放方可归还上一批已消费的缓冲区。
+	 * @param[in] recycled 调用者已读完的批次，异步持有时不可归还
+	 * @return 由调用者独占的本轮消息，顺序与发布顺序一致
+	 */
+	std::vector<std::string> drain(std::vector<std::string> recycled = {})
+	{
+		recycled.clear();
+		return std::exchange(output, std::move(recycled));
+	}
 	void connect_recorder(decltype(record_bench) bench, decltype(record_trigger) trigger,
 			      decltype(record_status) status_reader);
 	void record(const bsw::Frame &frame, bool tx) const;

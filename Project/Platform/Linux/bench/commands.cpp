@@ -25,26 +25,6 @@ static bool number(std::string_view text, T &out, int base = 10)
 	return err == std::errc{} && pos == end;
 }
 
-/** @brief 解析台架帧，先核对已声明的通道再交给实时路径。
- * @param[in,out] rt 当前运行时
- * @param[in] channel 单字符通道名
- * @param[in] raw 标识符和十六进制载荷
- * @return 语法正确时返回真，转发结果由网关独立记录
- */
-static bool frame(Runtime &rt, std::string_view channel, std::string_view raw)
-{
-	if (channel.size() != 1 || !rt.routes().contains(channel.front())) {
-		return false;
-	}
-	const auto input = parse_frame(channel.front(), raw);
-	if (!input) {
-		return false;
-	}
-	rt.record(*input, false);
-	rt.can(*input);
-	return true;
-}
-
 /** @brief 校验经纬度的整数范围。
  * @param[in] p 放大一千万倍的坐标
  * @return 位于地理坐标范围内时返回真
@@ -224,47 +204,25 @@ static bool single_argument(Runtime &rt, std::string_view cmd, std::string_view 
 	return true;
 }
 
-/** @brief 校验消息边界、字段数和类型，输入失败不推进虚拟时间。
+/** @brief 处理非 CAN 命令，配置真实传输时拒绝台架会话注入。
  * @param[in,out] rt 当前台架运行时
- * @param[in] line 单条命令，普通命令最多 127 字节，CAN 最多 159 字节
- * @param[in] live 常驻模式禁止注入时钟与控制器故障
- * @return 成功受理请求时返回真
+ * @param[in] cmd 命令名称
+ * @param[in] args 已分隔的参数
+ * @param[in] live 是否为常驻模式
+ * @return 受理成功时返回真
  */
-bool command(Runtime &rt, std::string_view line, bool live)
+static bool control_command(Runtime &rt, std::string_view cmd, std::span<const std::string_view> args, bool live)
 {
-	if (line.size() > 159 || (line.size() > 127 && !line.starts_with("CAN ")) || line.find('\0') != line.npos) {
-		return false;
-	}
-	auto token = [&]() {
-		while (!line.empty() && std::isspace(static_cast<unsigned char>(line.front()))) {
-			line.remove_prefix(1);
-		}
-		std::size_t end = 0;
-		while (end < line.size() && !std::isspace(static_cast<unsigned char>(line[end]))) {
-			++end;
-		}
-		const auto field = line.substr(0, end);
-		line.remove_prefix(end);
-		return field;
-	};
-	const auto cmd = token();
-	if (cmd.empty() || cmd.front() == '#') {
-		return true;
-	}
 	if (rt.uses_transport() && (cmd == "LINK" || cmd == "LOGIN_OK" || cmd == "ACK")) {
 		return false;
 	}
-	std::array<std::string_view, 5> args{};
-	std::size_t n = 0;
-	while (n < args.size() && !(args[n] = token()).empty()) {
-		++n;
+	if (args.empty()) {
+		return no_arguments(rt, cmd, live);
 	}
+	const auto n = args.size();
 	const auto arg = args.front();
 	if (cmd == "NM" && n == 2 && arg.size() == 1 && (args[1] == "REQUEST" || args[1] == "RELEASE")) {
 		return rt.request_network(arg.front(), args[1] == "REQUEST");
-	}
-	if (!n) {
-		return no_arguments(rt, cmd, live);
 	}
 	if (cmd == "PERIPHERAL") {
 		if (n == 1 && (arg == "UP" || arg == "DOWN")) {
@@ -292,12 +250,67 @@ bool command(Runtime &rt, std::string_view line, bool live)
 	if (n == 2 && cmd == "ROUTE") {
 		return (args[1] == "ON" || args[1] == "OFF") && rt.route_group(arg, args[1] == "ON");
 	}
-	if (n == 2 && cmd == "CAN") {
-		return frame(rt, arg, args[1]);
-	}
 	if ((cmd == "FENCE" && n == 4) || (cmd == "GNSS" && n == 2) || (cmd == "IMU" && n == 3)) {
-		return motion_input(rt, cmd, std::span(args).first(n));
+		return motion_input(rt, cmd, args);
 	}
 	return n == 1 && single_argument(rt, cmd, arg, live);
+}
+
+/** @brief 读取台架协议中的一个字段，接受 ASCII 空白和 CRLF。
+ * @param[in,out] line 未处理的命令后缀
+ * @return 借用原始输入的字段，剩余内容全为空白时返回空
+ */
+static std::string_view token(std::string_view &line)
+{
+	const auto space = [](char c) { return c == ' ' || (c >= '\t' && c <= '\r'); };
+	while (!line.empty() && space(line.front())) {
+		line.remove_prefix(1);
+	}
+	std::size_t end = 0;
+	while (end < line.size() && !space(line[end])) {
+		++end;
+	}
+	const auto field = line.substr(0, end);
+	line.remove_prefix(end);
+	return field;
+}
+
+/** @brief 校验完整命令后才记录和投递，保留 RTE 对本次输入的调度要求。
+ * @param[in,out] rt 当前台架运行时
+ * @param[in] line 单条命令，普通命令最多 127 字节，CAN 最多 159 字节
+ * @param[in] live 常驻模式禁止注入时钟与控制器故障
+ * @return 输入被拒绝时为空，否则返回所需的最小调度范围
+ */
+std::optional<RunScope> command(Runtime &rt, std::string_view line, bool live)
+{
+	if (line.size() > 159 || (line.size() > 127 && !line.starts_with("CAN ")) || line.find('\0') != line.npos) {
+		return {};
+	}
+	const auto cmd = token(line);
+	if (cmd.empty() || cmd.front() == '#') {
+		return RunScope::product;
+	}
+	if (cmd == "CAN") {
+		const auto channel = token(line);
+		const auto raw = token(line);
+		if (channel.size() != 1 || !rt.routes().contains(channel.front()) || !token(line).empty()) {
+			return {};
+		}
+		const auto input = parse_frame(channel.front(), raw);
+		if (!input) {
+			return {};
+		}
+		rt.record(*input, false);
+		return rt.can(*input);
+	}
+	std::array<std::string_view, 5> args{};
+	std::size_t n = 0;
+	while (n < args.size() && !(args[n] = token(line)).empty()) {
+		++n;
+	}
+	if (!control_command(rt, cmd, std::span(args).first(n), live)) {
+		return {};
+	}
+	return RunScope::product;
 }
 }

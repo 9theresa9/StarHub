@@ -86,6 +86,7 @@ if(BUILD_TESTING)
         ncu_unit(runtime ncu_rte)
         ncu_unit(update ncu_rte)
         ncu_unit(transport ncu_linux)
+        ncu_unit(bench ncu_linux)
         add_executable(test_slow_io main.cpp tests/integration/fsync_fault.cpp)
         target_link_libraries(test_slow_io PRIVATE ncu_system Threads::Threads)
         target_link_options(test_slow_io PRIVATE -Wl,--wrap=fsync -Wl,--wrap=poll -Wl,--wrap=socket

@@ -33,6 +33,14 @@ int main()
 	assert(!runtime.query("CLEAR") && !runtime.query("MARK"));
 	assert(!marks && runtime.drain().empty());
 	assert(runtime.query("STATUS") && runtime.drain() == std::vector<std::string>{before});
+	runtime.emit("previous");
+	auto batch = runtime.drain();
+	const auto capacity = batch.capacity();
+	runtime.emit("current");
+	batch = runtime.drain(std::move(batch));
+	assert(batch == std::vector<std::string>{"current"});
+	auto recycled = runtime.drain();
+	assert(recycled.empty() && recycled.capacity() == capacity);
 	assert(runtime.mark_recording() && marks == 1);
 	runtime.clear_history();
 	runtime.load_routes("BUS A a\nBUS B b\nCOLLECT A\nROUTE A 125 0 DRIVE B\n");

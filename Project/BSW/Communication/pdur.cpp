@@ -297,6 +297,10 @@ void PduR::advance_sample(Scheduled &timer, Millis now, const RoutingPolicy &pol
  */
 void PduR::advance(Millis now, const RoutingPolicy &policy, const Destinations &available)
 {
+	// 即时转发和最小间隔都在接收时判定。安装新表时会重新初始化到期时间。
+	if (!managed_count && scheduled.empty()) {
+		return;
+	}
 	const bool changed = last_available != available || last_policy.awake != policy.awake;
 	const bool groups = last_policy.enabled != policy.enabled;
 	last_available = available;

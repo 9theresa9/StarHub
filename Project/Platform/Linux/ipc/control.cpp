@@ -121,7 +121,7 @@ std::optional<bool> Control::execute(std::string_view input)
 		const auto state = communication ? communication->status() : "transport=disabled";
 		rt.emit("COMM " + state);
 	} else {
-		const bool accepted = command(rt, input, true);
+		const bool accepted = command(rt, input, true).has_value();
 		if (accepted && rt.awaiting_image()) {
 			return {};
 		}

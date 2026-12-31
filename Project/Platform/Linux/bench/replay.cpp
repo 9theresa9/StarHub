@@ -3,7 +3,11 @@
 #include <cerrno>
 #include <cstring>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
 #include <unistd.h>
 
 namespace cp::host {
@@ -21,20 +25,23 @@ int replay(Runtime &rt, bsw::CheckpointPort &storage)
 	});
 	int status = 0;
 	bool discard = false;
+	std::vector<std::string> messages;
 	auto submit = [&](std::string_view line) {
 		const auto before = rt.runs();
-		if (discard || !command(rt, line, false)) {
+		const auto scope = discard ? std::nullopt : command(rt, line, false);
+		if (!scope) {
 			std::cerr << "Rejected input\n";
 			status = 2;
 		} else if (rt.runs() == before) {
-			// TICK 已在推进时间时执行到期任务，其余输入仍逐条调度。
-			rt.dispatch();
+			// 首次输入初始化产品任务。TICK 已推进的周期不能重复释放。
+			rt.dispatch(before == 0 ? RunScope::product : *scope);
 		}
 		discard = false;
 		if (storage.dirty()) {
 			storage.persist(storage.capture());
 		}
-		for (const auto &msg : rt.drain()) {
+		messages = rt.drain(std::move(messages));
+		for (const auto &msg : messages) {
 			std::cout << msg << '\n';
 		}
 	};
