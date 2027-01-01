@@ -34,6 +34,7 @@
 | `BUSES`、`BUS B OFF`、`BUS B RESTARTED` | 查询各通道状态和出口计数，后两条仅回放允许注入 |
 | `HEALTH`、`RESOURCES`、`TRACE` | 运行监测、进程资源、最近的故障变化 |
 | `METRICS` | service 模式下查询事件与转发耗时、接收溢出、持久化和应答队列峰值 |
+| `OBSERVE` | 一次读取网关、通道、待发队列和 DTC，见[结构化监控导出](#结构化监控导出) |
 | `TX DOWN`、`TX UP` | 模拟所有出口发送不可用、恢复 |
 | `IGN 1`、`IGN 0` | 点火、熄火，重复输入不重置行程 |
 | `TICK 3000` | 从零开始推进虚拟毫秒时钟。负数、溢出和超出时间范围均拒绝 |
@@ -90,3 +91,25 @@ NCU_BACKEND=service "$STARHUB_BIN/tbox"
 快照内部格式 DM1 在末序号与队列前加入诊断块字节数和记录。新版本支持读取旧版纯队列，下一次保存时自动升级。旧版程序无法读取升级后的快照，计划回退时请预先备份原文件及其对应密钥。诊断记录按 DTC 存储，重启恢复历史、次数和冻结帧，当前故障重新检测。非法长度、重复或未知 DTC 和越界字段会导致启动失败。
 
 实时模式的 OTA READY 从 `NCU_IMAGE` 读取不超过 16 MiB 的本地测试包，`NCU_SIGNATURE` 与 `NCU_OTA_PUBKEY` 分别指向 64 字节原始 Ed25519 分离签名和 32 字节原始公钥。验签失败时终止事务。回放若三个变量均未指定，会模拟通过验签，便于独立测试状态机。任一变量存在即要求完整验签。没有实施安全启动、签名密钥轮换、版本防回退或实际安装。
+
+## 结构化监控导出
+
+使用包含 `OBSERVE` 的新版 `tbox` 和同版本的 [monitor.py](../../tools/monitor.py)。以下命令从当前仓库根目录执行，前两条读取已运行的 service，第三条独立回放合成输入。
+
+```sh
+python3 -B tools/monitor.py ncu-tbox --format json
+python3 -B tools/monitor.py ncu-tbox --format prometheus
+printf 'CAN A 123#0102\nCAN A 555#01\nOBSERVE\n' | build/tbox | python3 -B tools/monitor.py - --format json
+```
+
+每次输出一份 UTF-8 文档，不启动 HTTP 服务。指定格式时不需要 `NCU_MONITOR`，沿用同 UID、单控制连接限制。已有控制客户端可直接发 `OBSERVE` 或调用 `monitor.observe(peer)`，避免断开模拟会话。服务回复以 `OK` 结束。标准输入只接受一组快照，不能混入单独的 `STATUS`、`BUSES` 或第二组快照。缺行、重复字段及无效计数会让工具以非零状态退出。省略 `--format` 仍读取原版本一共享页，支持 `--samples`。
+
+| JSON v1 字段 | 口径 |
+|---|---|
+| `ms`、`frames` | 单调毫秒及 STATUS 累计值。`rx` 为输入，`tx` 为按输入结算的成功转发。`dropped` 汇总 unmatched、rejected、bad_length、blocked，保留各分项。仅采集 observed 和尝试失败 tx_fail 单列 |
+| `buses`、`frames.sent_copies` | 按通道列出状态、可用性、发送、错误和抑制计数。副本数为各出口 sent 之和，包含周期发送，扇出时可超过 tx |
+| `outbox` | 重试与待发共用队列。`depth` 包含在途队头，`peak` 从启动恢复深度开始累计，`capacity` 为容量。`in_flight` 为 0 或 1，`retries` 仅计在途队头的重发次数。`dropped` 为上报记录丢弃数 |
+| `dtc.codes` | 按六位十六进制码排序的 UDS 19 02 FF 结果，含原始状态字节 status、当前 active 和历史 history。无故障时为 `[]`，读取不刷新已有诊断会话 |
+| `platform` | service 复用 METRICS 的 forwarded_copies、kernel_lost、reply_peak、storage_peak 和 log_peak。kernel_lost 仅统计端口报告的溢出，零值不能证明链路无损。回放为 `null`，对应指标省略 |
+
+[Prometheus 文本格式](https://prometheus.io/docs/instrumenting/exposition_formats/)使用 `starhub_` 前缀，累计量以 `_total` 结尾，水位与状态为 gauge。例如 `starhub_frames_unmatched_total`、`starhub_bus_sent_total{bus="B"}`、`starhub_outbox_peak` 和 `starhub_dtc_status{code="E10001"}`。无故障时 `starhub_dtc_count` 为 0，不生成虚构的故障码序列。

@@ -88,7 +88,10 @@ std::optional<bool> Control::execute(std::string_view input)
 	if (input == "MONITOR") {
 		return page && peer && page->share(peer->get());
 	}
-	if (input == "METRICS") {
+	if (input == "METRICS" || input == "OBSERVE") {
+		if (input == "OBSERVE" && !rt.query(input)) {
+			return false;
+		}
 		static constexpr std::array labels{"IDLE", "APPLIED", "UNAVAILABLE", "INVALID",
 			"INCOMPATIBLE", "IO", "BUSY", "EXHAUSTED"};
 		rt.emit(metrics() + " route_reload=" + labels.at(static_cast<std::size_t>(last_reload)) + replies.status());

@@ -1,5 +1,6 @@
 """Whole-process tests for Linux scheduling, local IPC, NvM and Csm."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import signal
@@ -14,6 +15,7 @@ from host import run, service, send
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import monitor
+import observability
 
 sys.argv.pop(1)
 
@@ -80,6 +82,50 @@ class Native(unittest.TestCase):
             self.assertEqual(sample["tx"], 12)
             self.assertEqual(sample["stopped"], 0)
         self.assertEqual(monitor.snapshot(page)["stopped"], 1)
+
+    def test_observe_service(self):
+        """@brief 常驻端独立于共享页配置，组合查询不能改变原有诊断及控制协议。"""
+        with service() as peer:
+            initial = monitor.observe(peer)
+            self.assertEqual(initial["dtc"]["codes"], [])
+            self.assertEqual(initial["outbox"]["peak"], 0)
+            self.assertIn("reply_peak", initial["platform"])
+            send(peer, "CAN A 123#FFFF")
+            send(peer, "CAN A 555#01")
+            sample = monitor.observe(peer)
+            self.assertEqual(sample["frames"]["unmatched"], 1)
+            self.assertEqual(sample["frames"]["tx"], 1)
+            self.assertEqual(sample["dtc"]["codes"], [
+                dict(code="E10001", status=33, active=True, history=True)])
+            self.assertEqual(send(peer, "UDS 1902FF"), "UDS 590221E1000121")
+            send(peer, "CAN A 123#0102")
+            self.assertEqual(monitor.observe(peer)["dtc"]["codes"][0]["status"], 32)
+            send(peer, "CLEAR")
+            self.assertEqual(monitor.observe(peer)["dtc"]["codes"], [])
+            self.assertTrue(send(peer, "STATUS").startswith("STATUS ms="))
+            self.assertTrue(send(peer, "METRICS").startswith("METRICS event_peak_us="))
+
+    def test_observe_replay(self):
+        """@brief 验证离线导出、扇出计数、重发及清空后的水位。"""
+        policy = self.folder / "routes"
+        policy.write_text("BUS A a\nBUS B b\nBUS H h\nCOLLECT A\nROUTE A 123 2 DRIVE BH\n")
+        script = "LINK UP\nLOGIN_OK\nCAN A 123#0102\nTICK 3000\n"
+        output = run(script + "OBSERVE\n", NCU_ROUTES=str(policy))
+        tool = [sys.executable, "-B", monitor.__file__, "-", "--format"]
+        document = subprocess.check_output(tool + ["json"], text=True, input=output, timeout=5)
+        data = json.loads(document)
+        self.assertEqual(data["frames"]["tx"], 1)
+        self.assertEqual(data["frames"]["sent_copies"], 2)
+        self.assertEqual(set(data["buses"]), {"A", "B", "H"})
+        self.assertEqual(data["outbox"]["retries"], 1)
+        self.assertEqual(data["outbox"]["in_flight"], 1)
+        text = subprocess.check_output(tool + ["prometheus"], text=True, input=output, timeout=5)
+        self.assertIn('starhub_bus_sent_total{bus="H"} 1\n', text)
+        self.assertIn("starhub_outbox_retries 1\n", text)
+        result = observability.snapshot(run(script + "ACK 1\nOBSERVE\n").splitlines())
+        self.assertEqual(result["outbox"]["depth"], 0)
+        self.assertEqual(result["outbox"]["retries"], 0)
+        self.assertEqual(result["outbox"]["peak"], 1)
 
     def test_phc_and_threads(self):
         run("", 1, NCU_PHC="0")
