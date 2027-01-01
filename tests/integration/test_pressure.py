@@ -1,16 +1,15 @@
 """Separate test binary only. Never introduce fault switches into the product."""
-from contextlib import contextmanager
 from pathlib import Path
 import os
 import secrets
 import select
 import socket
-import struct
 import subprocess
 import sys
 import tempfile
 import time
 
+from frame_fixture import can_frame, encode_frame, frame_pair
 from measurement import summary
 from host import binary, env, run, send, service
 from test_ethernet import activate, activated, connect, port, receive, session
@@ -79,12 +78,6 @@ def verify_shutdown(root, key, stage):
     assert f"depth={expected} " in run("STATUS\n", **options)
 
 
-def can_frame(identifier, data):
-    """Encode a classic SocketCAN frame with the actual payload length."""
-    assert len(data) <= 8
-    return struct.pack("=IB3x8s", identifier, len(data), data)
-
-
 def verify_recorder(root, *, disk_failure=False):
     root.mkdir(mode=0o700)
     fault = {"NCU_TEST_GATE": "fail"} if disk_failure else {}
@@ -140,41 +133,11 @@ def verify_route_failure(root):
         assert "version=2" in send(peer, "NETWORK")
 
 
-@contextmanager
-def frame_pair(folder, vcan):
-    """Use the kernel CAN fixture in its namespace and the UDP adapter on ordinary hosts."""
-    if vcan:
-        with socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) as source, \
-             socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) as sink:
-            source.bind(("vcan0",))
-            sink.bind(("vcan1",))
-            yield source, sink, {}
-        return
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as source, \
-         socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sink:
-        policy = folder / "loopback.routes"
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as a, \
-             socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as b:
-            for sock in (a, b, source, sink):
-                sock.bind(("127.0.0.1", 0))
-            source.connect(a.getsockname())
-            sink.connect(b.getsockname())
-            policy.write_text(f"UDP A {a.getsockname()[1]} {source.getsockname()[1]} RAW\n"
-                              f"UDP B {b.getsockname()[1]} {sink.getsockname()[1]} RAW\n"
-                              "COLLECT A\nROUTE A 125 2 BODY B\nROUTE A 123 2 DRIVE B\n")
-        yield source, sink, dict(NCU_ROUTES=str(policy))
-
-
 def verify_frames(peer, source, sink, vcan):
-    def pack(identifier, data):
-        if vcan:
-            return can_frame(identifier, data)
-        return struct.pack("!HBB2s", identifier, 0, 2, data)
-
     sink.settimeout(1)
     latencies = []
     for batch in range(64):
-        frames = [pack(0x125, (batch * 32 + i).to_bytes(2, "little"))
+        frames = [encode_frame(vcan, 0x125, (batch * 32 + i).to_bytes(2, "little"))
                   for i in range(32)]
         starts = []
         for frame in frames:
@@ -184,7 +147,7 @@ def verify_frames(peer, source, sink, vcan):
             assert sink.recv(16) == frame
             latencies.append((time.monotonic_ns() - start) // 1000)
     # One collected input creates a second dirty generation while fsync is held.
-    sample = pack(0x123, b"\x10\x0e")
+    sample = encode_frame(vcan, 0x123, b"\x10\x0e")
     source.send(sample)
     assert sink.recv(16) == sample
     assert not select.select([peer], [], [], 0)[0]

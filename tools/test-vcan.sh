@@ -5,6 +5,10 @@ if [ "$(id -u)" = 0 ]; then
     echo "Invoke as an unprivileged user with sudo access." >&2
     exit 1
 fi
+binary=${1:-build/tbox}
+if [ "$#" -gt 0 ]; then
+    shift
+fi
 exec sudo -n unshare --net --mount --propagation private -- /bin/sh -ec '
     mount -t sysfs -o nosuid,nodev,noexec sysfs /sys
     ip link add vcan0 type vcan
@@ -16,6 +20,12 @@ exec sudo -n unshare --net --mount --propagation private -- /bin/sh -ec '
     ip link set vcan0 mtu 72
     ip link set vcan0 up
     ip link set vcan1 up
+    if [ "${4:-}" = "--fault-bench" ]; then
+        uid=$1 gid=$2 binary=$3
+        shift 4
+        exec setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs \
+             python3 -B tests/integration/fault_bench.py "$binary" --vcan "$@"
+    fi
     setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs \
          python3 tests/integration/test_vcan.py "$3"
     mount -t tmpfs -o nosuid,nodev,noexec tmpfs /run
@@ -43,4 +53,4 @@ exec sudo -n unshare --net --mount --propagation private -- /bin/sh -ec '
         exec setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs \
              python3 tests/integration/test_pressure.py "$(dirname "$3")/test_slow_io" --vcan
     fi
-' sh "$(id -u)" "$(id -g)" "${1:-build/tbox}"
+' sh "$(id -u)" "$(id -g)" "$binary" "$@"
