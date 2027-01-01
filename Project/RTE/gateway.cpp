@@ -29,11 +29,11 @@ void GatewayPath::configure(bsw::RouteTable table)
 }
 
 /** @brief 安装一份矩阵，同一业务量只能由一个采集源发布。
- * @param[in] data 导出的信号矩阵
+ * @param[in] candidate 已校验的信号矩阵，成功后由网关持有
  * @param[in] bus 显式源通道，零表示使用唯一采集源
  * @throws std::invalid_argument 配置有歧义、角色冲突或来源未授权
  */
-void GatewayPath::load_signals(std::string_view data, char bus)
+void GatewayPath::load_signals(bsw::Database candidate, char bus)
 {
 	if (!configured) {
 		router.configure(bsw::RouteTable(false));
@@ -49,14 +49,12 @@ void GatewayPath::load_signals(std::string_view data, char bus)
 		}
 		// 单矩阵无 COLLECT 时仍验证文件，不授权采集和转发。
 		if (!bus) {
-			static_cast<void>(bsw::Database(data));
 			return;
 		}
 	}
 	if (!routes().collects(bus) || matrices[bsw::bus_index(bus)]) {
 		throw std::invalid_argument("invalid matrix binding");
 	}
-	bsw::Database candidate(data);
 	for (const auto &matrix : matrices) {
 		if (matrix) {
 			for (std::size_t i = 0; i < candidate.bindings().size(); ++i) {

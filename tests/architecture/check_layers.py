@@ -29,7 +29,7 @@ if not core:
     raise SystemExit("Gateway core target missing")
 portable = set(re.findall(r"[\w/]+\.cpp\b", core[1]))
 roots = portable | {"System/core.cpp", "Platform/Linux/can/standalone.cpp",
-                    "Platform/Linux/can/frame_port.cpp", "Platform/Linux/can/udp.cpp",
+                    "Platform/Linux/can/frame_port.cpp", "Platform/Linux/can/matrices.cpp", "Platform/Linux/can/udp.cpp",
                     "Platform/Linux/can/socketcan.cpp", "Platform/Linux/can/text.cpp",
                     "Platform/Linux/os/fd.cpp", "Platform/Linux/os/profile.cpp", "Platform/Linux/storage/files.cpp"}
 dependencies = {}

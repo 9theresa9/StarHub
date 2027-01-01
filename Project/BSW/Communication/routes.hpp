@@ -1,6 +1,6 @@
 #pragma once
 #include "BSW/Communication/types.hpp"
-#include <map>
+#include "BSW/Communication/catalog.hpp"
 #include <string>
 #include <vector>
 
@@ -115,7 +115,7 @@ class RouteTable {
 	void validate() const;
 public:
 	explicit RouteTable(bool synthetic = true);
-	explicit RouteTable(std::string_view config);
+	explicit RouteTable(std::string_view config, const FrameCatalog &catalog = {});
 	RouteTable(const char *config) : RouteTable(std::string_view(config)) {}
 	unsigned period_count() const { return periods; }
 	unsigned limit_count() const { return limits; }

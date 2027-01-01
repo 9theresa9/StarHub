@@ -1,0 +1,5 @@
+VERSION 1
+BUS A vcan0
+BUS B vcan1
+COLLECT A
+ROUTE A @Motion DRIVE B TO=331

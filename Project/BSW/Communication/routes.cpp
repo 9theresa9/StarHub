@@ -248,11 +248,29 @@ void RouteTable::validate() const
 	}
 }
 
+/** @brief 在装配或重载时解析源通道的帧名，按通道配置时不得借用其他目录。
+ * @param[in] catalog 已校验的车型报文目录
+ * @param[in] bus 规则的输入通道
+ * @param[in] name 不含前缀的报文名
+ * @return 当前规则固定的标准帧标识符与字节数
+ */
+static FrameSpec resolve_frame(const FrameCatalog &catalog, char bus, const std::string &name)
+{
+	const auto source = catalog.find(catalog.contains(0) ? char{} : bus);
+	require(source != catalog.end() && (!catalog.contains(0) || catalog.size() == 1));
+	const auto frame = source->second.find(name);
+	if (frame == source->second.end() || frame->second.id > 2047 || frame->second.length > 8) {
+		throw std::invalid_argument("unknown or invalid DBC frame in gateway policy");
+	}
+	return frame->second;
+}
+
 /** @brief 解析完整配置，沿用未声明版本的经典 CAN 台架格式。
  * @param[in] config 最多 64 KiB 的配置文本
+ * @param[in] catalog 可选的标准帧目录，只在解析命名白名单时读取
  * @throws std::invalid_argument 任一条声明无效则拒绝整份配置
  */
-RouteTable::RouteTable(std::string_view config)
+RouteTable::RouteTable(std::string_view config, const FrameCatalog &catalog)
 {
 	require(config.size() <= 65536 && config.find('\0') == config.npos);
 	std::istringstream input{std::string(config)};
@@ -358,13 +376,22 @@ RouteTable::RouteTable(std::string_view config)
 			}
 			links.push_back(diagnostic);
 		} else if (op == "ROUTE") {
-			std::string dlc, group, targets;
-			require(bool(row >> value >> dlc >> group >> targets));
+			std::string group, targets;
+			require(bool(row >> value));
+			const bool named = value.front() == '@';
+			FrameSpec frame{};
+			if (named) {
+				frame = resolve_frame(catalog, bus, value.substr(1));
+			} else {
+				std::string dlc;
+				require(bool(row >> dlc) && (dlc.size() == 1 || dlc.front() != '0'));
+				frame = {identifier(value), number(dlc, 64)};
+			}
+			require(bool(row >> group >> targets));
 			const auto match = std::find(group_names.begin(), group_names.end(), group);
-			require(match != group_names.end() && (dlc.size() == 1 || dlc.front() != '0'));
-			const auto id = identifier(value);
-			Rule rule{number(dlc, 64), static_cast<Group>(match - group_names.begin())};
-			rule.target_id = id;
+			require(match != group_names.end());
+			Rule rule{frame.length, static_cast<Group>(match - group_names.begin())};
+			rule.target_id = frame.id;
 			// 只收录已声明目标，维持字母顺序。数量不符即有重复或未知目标。
 			for (const char target : bus_names) {
 				if (contains(target) && targets.find(target) != targets.npos) {
@@ -373,7 +400,8 @@ RouteTable::RouteTable(std::string_view config)
 			}
 			require(rule.outlet_count == targets.size());
 			options(row, rule);
-			add(bus, id, rule);
+			require(!named || rule.input == Format::classic);
+			add(bus, frame.id, rule);
 		} else {
 			throw std::invalid_argument("invalid gateway declaration");
 		}

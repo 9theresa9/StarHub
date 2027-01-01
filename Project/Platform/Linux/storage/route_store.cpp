@@ -8,6 +8,7 @@
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 #include <zlib.h>
 
 namespace cp::host {
@@ -31,13 +32,22 @@ static bool snapshot_exists(const std::string &path)
 }
 
 /** @brief 将候选路径和完整规则一起校验，防止不同车型误共用状态。
- * @param[in] source 路由文件路径
+ * @note 仅命名规则绑定目录，防止重启后同名报文静默改指其他 ID。数字规则沿用旧校验。
  * @param[in] text 原始规则
  * @return 版本及意外损坏检测码，不提供签名认证
  */
-static std::string header(const std::string &source, const std::string &text)
+std::string RouteStore::header(const std::string &text) const
 {
-	const auto data = source + '\0' + text;
+	auto data = source + '\0' + text;
+	if (text.find('@') != text.npos) {
+		for (const auto &[bus, names] : catalog) {
+			for (const auto &[name, frame] : names) {
+				data += '\0';
+				data += bus;
+				data += name + ":" + std::to_string(frame.id) + ":" + std::to_string(frame.length);
+			}
+		}
+	}
 	return "STARHUB-ROUTES-1 " + std::to_string(crc32_z(0,
 		reinterpret_cast<const Bytef *>(data.data()), data.size())) + "\n";
 }
@@ -57,9 +67,10 @@ void RouteStore::acquire()
 /** @brief 只恢复完整快照，损坏时不自动退回候选表。
  * @param[in] candidate 候选文件路径
  * @param[in] snapshot 专用状态文件路径
+ * @param[in] frames 启动期固定的车型目录，维护线程按同一目录重载
  */
-RouteStore::RouteStore(std::string candidate, std::string snapshot)
-	: source(std::move(candidate)), state(std::move(snapshot))
+RouteStore::RouteStore(std::string candidate, std::string snapshot, bsw::FrameCatalog frames)
+	: source(std::move(candidate)), state(std::move(snapshot)), catalog(std::move(frames))
 {
 	if (!snapshot_exists(state)) {
 		active = load_file(source.c_str(), 65536);
@@ -72,7 +83,7 @@ RouteStore::RouteStore(std::string candidate, std::string snapshot)
 		throw std::runtime_error("invalid route snapshot");
 	}
 	active = block.substr(split + 1);
-	if (!block.starts_with(header(source, active))) {
+	if (!block.starts_with(header(active))) {
 		throw std::runtime_error("route snapshot checksum mismatch");
 	}
 	published = true;
@@ -85,7 +96,7 @@ void RouteStore::save(const std::string &text)
 {
 	const auto parent = std::filesystem::path(state).parent_path();
 	Fd directory(open(parent.empty() ? "." : parent.c_str(), O_DIRECTORY | O_CLOEXEC | O_RDONLY));
-	const auto block = header(source, text) + text;
+	const auto block = header(text) + text;
 	auto temporary = state + ".XXXXXX";
 	Fd file(mkostemp(temporary.data(), O_CLOEXEC));
 	try {
@@ -132,8 +143,8 @@ std::unique_ptr<bsw::PduR::Prepared> RouteStore::commit(bool isotp)
 {
 	activate();
 	auto text = load_file(source.c_str(), 65536);
-	bsw::RouteTable next(text);
-	if (!bsw::RouteTable(active).compatible(next) || (isotp && !next.allows_isotp())) {
+	bsw::RouteTable next(text, catalog);
+	if (!bsw::RouteTable(active, catalog).compatible(next) || (isotp && !next.allows_isotp())) {
 		return {};
 	}
 	auto plan = std::make_unique<bsw::PduR::Prepared>(std::move(next));

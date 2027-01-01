@@ -74,3 +74,29 @@ with tempfile.TemporaryDirectory() as folder:
     assert all(f"periodic={n}" in row for n, row in zip((1, 2, 2), rows)), result
     assert result.count("TX B 100#AA") == 3, result
     assert "quality=OFFLINE" in result and "quality=MISSING" in result, result
+
+# 直接加载 DBC 时默认只采集。命名规则和旧数字规则在同一张表上执行。
+dbc = str(fixtures / "whitelist.dbc")
+named = str(fixtures / "whitelist.routes")
+sample = "CAN A 321#100EFFF6\nSIGNAL Motion.Speed\nSIGNAL Motion.Temperature\n"
+result = run(sample + "CAN A 123#0102\nSTATUS\n", NCU_SIGNALS=dbc)
+assert "TX " not in result and "quality=VALID value=36" in result and "value=-15" in result, result
+result = run(sample + "CAN A 322#01\nSIGNAL Energy.Charging\nCAN A 323#FF\n"
+             "CAN A 321#AA\nTICK 5000\nSIGNAL Motion.Speed\nSTATUS\n",
+             NCU_SIGNALS=dbc, NCU_ROUTES=named)
+assert result.count("TX ") == 1 and "TX B 331#100EFFF6" in result, result
+assert "Energy.Charging quality=VALID value=1" in result and "quality=STALE value=-1" in result, result
+assert all(k in result for k in ("unmatched=1", "bad_length=1", "collected=2")), result
+run("", 1, NCU_ROUTES=named)
+run("", 1, NCU_ROUTES=named, NCU_SIGNALS=str(fixtures / "passenger.signals"))
+with tempfile.TemporaryDirectory() as folder:
+    policy = Path(folder) / "named.routes"
+    policy.write_text("BUS A a\nBUS B b\nBUS C c\nCOLLECT A\nCOLLECT C\n"
+                      "ROUTE A @Motion BODY B\nROUTE C @Motion BODY B TO=333\n")
+    second = Path(folder) / "other.dbc"
+    second.write_text("BO_ 804 Motion: 1 Vehicle\n SG_ Speed : 0|8@1+ (1,0) [0|255] \"\" Gateway\n")
+    result = run("CAN A 321#100EFFF6\nCAN C 321#100EFFF6\nCAN C 324#07\nSIGNAL C:Motion.Speed\n",
+                 NCU_SIGNALS_A=dbc, NCU_SIGNALS_C=str(second), NCU_ROUTES=str(policy))
+    assert result.count("TX ") == 2 and "TX B 333#07" in result and "value=7" in result, result
+    second.write_text("BO_ 804 Motion: 1 Vehicle\n SG_ Truncated : 0|8@1+\n")
+    run("", 1, NCU_SIGNALS_A=dbc, NCU_SIGNALS_C=str(second), NCU_ROUTES=str(policy))

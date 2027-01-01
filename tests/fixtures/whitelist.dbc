@@ -1,0 +1,19 @@
+VERSION "StarHub synthetic"
+
+NS_ :
+    CM_
+    VAL_
+
+BS_:
+
+BU_: Vehicle Gateway Bench
+
+BO_ 801 Motion: 4 Vehicle
+ SG_ Speed : 0|16@1+ (0.01,0) [0|300] "km/h" Gateway,Bench
+ SG_ Temperature : 23|16@0- (0.5,-10) [-100|120] "C" Gateway
+
+BO_ 802 Energy: 1 Vehicle
+ SG_ Charging : 0|2@1+ (1,0) [0|3] "" Gateway
+
+CM_ BO_ 801 "Synthetic motion";
+VAL_ 802 Charging 0 "Off" 1 "On" ;

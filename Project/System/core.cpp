@@ -1,9 +1,11 @@
 #include "System/ecum.hpp"
+#include "Platform/Linux/can/matrices.hpp"
 #include "Platform/Linux/can/standalone.hpp"
 #include "Platform/Linux/storage/files.hpp"
 #include "RTE/gateway.hpp"
 #include "Platform/Linux/os/profile.hpp"
 #include <stdexcept>
+#include <utility>
 
 namespace cp::system {
 /** @brief 最小网关装配，只加载信号、路由和运行后端。
@@ -18,13 +20,16 @@ int run()
 	const auto mode = profile("NCU_BACKEND").value_or("replay");
 	profile.finish();
 	GatewayPath gateway;
-	if (routes) {
-		gateway.configure(bsw::RouteTable(host::load_file(routes->c_str(), 65536)));
+	{
+		auto matrices = host::load_matrices(signals);
+		if (routes) {
+			gateway.configure(bsw::RouteTable(host::load_file(routes->c_str(), 65536), matrices.catalog));
+		}
+		for (auto &[bus, matrix] : matrices.signals) {
+			gateway.load_signals(std::move(matrix), bus);
+		}
+		gateway.validate_signals();
 	}
-	for (const auto &[bus, file] : signals) {
-		gateway.load_signals(host::load_file(file.c_str(), 2 * 1024 * 1024), bus);
-	}
-	gateway.validate_signals();
 	if (mode == "replay") {
 		return host::replay_gateway(gateway);
 	}

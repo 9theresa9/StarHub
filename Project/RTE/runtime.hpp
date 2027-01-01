@@ -77,13 +77,28 @@ public:
 	Runtime(const Runtime &) = delete;
 	Runtime &operator=(const Runtime &) = delete;
 	void load_signals(std::string_view data, char bus = 0) { path.load_signals(data, bus); }
+	/** @brief 将已校验的矩阵移交网关，零通道沿用唯一采集源。
+	 * @param[in] candidate 待接管的矩阵
+	 * @param[in] bus 逻辑源通道
+	 */
+	void load_signals(bsw::Database candidate, char bus = 0)
+	{
+		path.load_signals(std::move(candidate), bus);
+	}
 	void validate_signals() const { path.validate_signals(); }
 	bool permits_diagnostics(char bus) const { return awake() && path.online(bus); }
 	bool request_network(char bus, bool enable) { return path.request(bus, enable, time_ms()); }
 	std::string network_status() const { return path.network_status(); }
 	bool reload_routes(bsw::PduR::Prepared &&plan);
 	Millis route_deadline() const { return path.deadline(); }
-	void load_routes(std::string_view data) { path.configure(bsw::RouteTable(data)); }
+	/** @brief 仅在启动期将数字和命名许可编入同一张路由表。
+	 * @param[in] data 规则文件内容
+	 * @param[in] catalog 与采集矩阵同时载入的源通道目录
+	 */
+	void load_routes(std::string_view data, const bsw::FrameCatalog &catalog = {})
+	{
+		path.configure(bsw::RouteTable(data, catalog));
+	}
 	const bsw::RouteTable &routes() const { return path.routes(); }
 	bool signal_value(std::string_view name);
 	RunScope can(const bsw::Frame &frame);
