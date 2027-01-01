@@ -29,6 +29,8 @@ flowchart LR
 
 ### 添加一个测试端口
 
+完整可运行的 [Unix 数据报示例](../interfaces/gateway-extensions.md#自定义帧端口与白名单)展示如何实现 FramePort、注册工厂并使用 DBC 命名白名单。下面的片段说明单元测试如何替换同一端口。
+
 使用 [内存驱动测试](../../tests/unit/test_ports.cpp) 中的 open_memory。该驱动以 eventfd 模拟可读事件。把工厂表传给最小入口 serve_gateway 的第二个参数，或产品入口 serve 的末参数。
 
 ```cpp

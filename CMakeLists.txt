@@ -64,6 +64,11 @@ if(BUILD_TESTING)
     ncu_unit(signals ncu_gateway_core)
     ncu_unit(scheduler ncu_gateway_core)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(pair_gateway examples/pair_gateway/main.cpp)
+    target_link_libraries(pair_gateway PRIVATE ncu_linux_can)
+    add_test(NAME pair_gateway COMMAND "${Python3_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/test_pair_gateway.py" "$<TARGET_FILE:pair_gateway>")
+    set_tests_properties(pair_gateway PROPERTIES TIMEOUT 30)
     add_test(NAME generator COMMAND "${Python3_EXECUTABLE}" -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/test_generator.py")
     add_test(NAME monitoring_tools COMMAND "${Python3_EXECUTABLE}" -B

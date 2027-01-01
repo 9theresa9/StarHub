@@ -1,6 +1,39 @@
 # 中央网关扩展实验
 
-以下实验使用 `d3bd4b0` 的 Linux NCU 产物，按[快速开始](../../README.md#快速开始)解包并设置 `STARHUB_BIN`。手写 CP 风格接口、示例配置和私有载荷仅用于隔离台架。
+本页使用手写 CP 风格接口和合成数据，仅用于隔离台架。第一个实验从当前源码构建。后续实验使用历史提交 `d3bd4b0` 的 Linux NCU 产物，按[快速开始](../../README.md#快速开始)解包并设置 `STARHUB_BIN`。
+
+## 自定义帧端口与白名单
+
+在 Linux 上准备 CMake 3.20 以上版本、C++20 编译器和 Python 3。在仓库根目录执行以下命令，无需 T-Box 依赖、网卡或管理员权限。
+
+```sh
+cmake -S . -B build/pair -DNCU_BUILD_TBOX=OFF -DBUILD_TESTING=ON
+cmake --build build/pair --target pair_gateway --parallel 2
+ctest --test-dir build/pair -R '^pair_gateway$' -V
+```
+
+也可以直接用 `python3 -B tests/integration/test_pair_gateway.py build/pair/pair_gateway` 启动同一实验。[启动器](../../tests/integration/test_pair_gateway.py)创建两对私有 Unix 数据报套接字，将两个非阻塞端点通过 `pass_fds` 交给子进程。它只在临时目录中把[配置模板](../../examples/pair_gateway/whitelist.routes.in)的占位符替换为本次描述符编号。编号随进程变化，不能把模板直接交给普通网关。
+
+```text
+PORT A pair {source} RX
+PORT B pair {sink}
+COLLECT A
+ROUTE A @Motion DRIVE B TO=331
+```
+
+1. **装配**。[示例入口](../../examples/pair_gateway/main.cpp)读取[车型 DBC](../../tests/fixtures/whitelist.dbc)，把名称目录交给 RouteTable，采集矩阵交给 GatewayPath。`@Motion` 解析为标准帧 ID 0x321、长度 4。只有示例注册 `pair` 工厂。示例拒绝其他驱动。
+2. **传输**。PairPort 接管端点并设置 close-on-exec，FramePorts 校验非阻塞标志与能力。每次 receive 消费一包，复用 parse_frame 解析经典帧，来源由装配表决定。send 只向本机提交一份 TX 文本，拥塞返回 busy，不自行重发。端口析构关闭描述符。
+3. **路由**。[serve_gateway](../../Project/Platform/Linux/can/standalone.cpp) 用 epoll 分发输入，沿 GatewayPath → PduR → CanIf → FramePorts 发送。更换介质时替换驱动工厂，更换授权或改写 ID 时只改路由表。采集权限来自 `COLLECT`，不会自动开放转发。
+
+| 按顺序输入 | 预期结果 |
+|---|---|
+| 超过经典帧文本长度的包 | 驱动拒绝，`port_invalid_A=1`，不计入 rx |
+| `323#FF` | 没有规则或信号，unmatched 加一 |
+| `321#00` | 长度错误，bad_length 与 decode_errors 各加一 |
+| `322#01` | Energy 仅采集，observed 加一 |
+| `321#100EFFF6` | 采集并输出唯一的 `TX B 331#100EFFF6` |
+
+启动器收到最后一帧后发出 SIGTERM，核对 `rx=4`、`tx=1`、`collected=2` 及各分类计数。第二轮只将 `TO=331` 改为 `TO=441`，预期输出 `TX B 441#100EFFF6`。另检查未知 DBC 名称、只读目标、驱动不支持 FD 时均拒绝启动。Linux NCU 的最小构建、host 和 sanitizers 通过 CTest 执行该用例。
 
 ## 从一帧开始
 
