@@ -15,11 +15,17 @@ Field 支持 1 至 32 位的有符号与无符号字段。Intel 起始位为最�
 
 `123#0102` 对应车速 5.13 km/h。组启用时匹配报文先请求转发一次，然后独立采集。关组期间已匹配且长度正确的帧计入 blocked，仍允许本地采集。逻辑休眠时所有组暂停转发和采集。物理值越界会撤销相应样本并报告信号故障。车速失效时里程积分截断到有效期末。
 
-换车型时在配置表中调整标识、路由组、长度、信号和比例，新增业务语义需同时扩展 [RTE 类型](../../Project/RTE/ports.hpp) 与应用消费者。[字段测试](../../tests/unit/test_signals.cpp) 覆盖跨字节、符号、范围、重复及错误配置。尚无复用选择器、信号 CRC、滚动计数器和动态 DBC 导入。
+换车型时在配置表中调整标识、路由组、长度、信号和比例，新增业务语义需同时扩展 [RTE 类型](../../Project/RTE/ports.hpp) 与应用消费者。[字段测试](../../tests/unit/test_signals.cpp) 覆盖跨字节、符号、范围、重复及错误配置。尚无复用选择器、信号 CRC 和滚动计数器。
 
 ## 导入车型 DBC
 
-[离线工具](../../tools/import_dbc.py)使用 [cantools 40.2.1](https://pypi.org/project/cantools/40.2.1/) 解析 DBC。运行端只需要生成的文本矩阵。信号矩阵统一采用 `NCU2`，每行末尾的 0 表示经典 CAN，1 表示 CAN FD。请配合包含[接口变更](migration.md)的新版 GitHub 产物验证，旧基线包不能读取此样例。
+`gateway_core` 和 `tbox` 启动时按内容识别 `NCU_SIGNALS` 或 `NCU_SIGNALS_A` 至 `NCU_SIGNALS_H` 指定的 DBC 与 NCU2。[加载器](../../Project/Platform/Linux/can/matrices.hpp)可注入 `DbcReader`，一次读取同时生成采集矩阵和报文目录。解析不进入逐帧路径。参见[按报文名配置白名单](routing.md#按-dbc-报文名配置白名单)。
+
+[内置解析器](../../Project/BSW/Communication/dbc.cpp)支持标准 DBC 的经典 CAN 整数信号子集。每份文件最多 2 MiB，每行最多 4096 字节，最多 2048 个唯一的 11 位 ID、4096 个信号。每行一条声明，支持常用文件头、`BO_`、`SG_`、单行 `CM_` 和信号 `VAL_`。注释与枚举标签不参与计算。信号全名最长 96 个 ASCII 字符。按 Intel 或 Motorola 位序提取 1 至 32 位整数，应用符号、比例、偏移和物理范围。所有信号均为 `raw`，有效期 5000 ms，替代值 −1，不自动绑定车辆业务角色。
+
+重复名称或 ID、位段重叠或越界、非有限数值、零比例、非法语法和未支持的声明会导致启动失败。扩展帧、复用信号、浮点信号及属性声明不在直读范围。CAN FD 或需指定业务角色、超时及替代值时，请继续使用下方离线转换路径。
+
+[离线工具](../../tools/import_dbc.py)使用 [cantools 40.2.1](https://pypi.org/project/cantools/40.2.1/) 解析 DBC。该路径在运行时使用生成的文本矩阵。导出格式为 `NCU2`，每行末尾的 0 表示经典 CAN，1 表示 CAN FD。请配合包含[接口变更](migration.md)的新版 GitHub 产物验证，旧基线包不能读取此样例。
 
 ```sh
 NCU_SIGNALS=tests/fixtures/passenger.signals "$STARHUB_BIN/tbox" <<'INPUT'

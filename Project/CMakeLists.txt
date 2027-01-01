@@ -5,6 +5,7 @@ add_library(ncu_gateway_core STATIC
     BSW/Communication/cansm.cpp
     BSW/Communication/com.cpp
     BSW/Communication/database.cpp
+    BSW/Communication/dbc.cpp
     BSW/Communication/tunnel.cpp
     BSW/Communication/network.cpp
     BSW/Communication/pdur.cpp
@@ -20,6 +21,7 @@ add_library(ncu_device STATIC Platform/Linux/device/input.cpp)
 target_link_libraries(ncu_device PUBLIC ncu_linux_io)
 add_library(ncu_linux_can STATIC
     Platform/Linux/can/frame_port.cpp
+    Platform/Linux/can/matrices.cpp
     Platform/Linux/can/udp.cpp
     Platform/Linux/can/socketcan.cpp
     Platform/Linux/can/text.cpp

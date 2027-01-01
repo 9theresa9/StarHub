@@ -1,4 +1,5 @@
 #include "System/ecum.hpp"
+#include "Platform/Linux/can/matrices.hpp"
 #include "Platform/Linux/recorder/recorder.hpp"
 #include <iostream>
 #include "Platform/Linux/storage/files.hpp"
@@ -10,6 +11,7 @@
 #include "Platform/Linux/storage/checkpoint.hpp"
 #include "Platform/Linux/storage/image.hpp"
 #include "RTE/runtime.hpp"
+#include <utility>
 
 namespace cp::system {
 /** @brief 在恢复完成后装配完整产品并选定后端。
@@ -37,17 +39,20 @@ int run()
 	if (settings.virtual_modem || settings.modem) {
 		runtime.enable_modem(settings.virtual_modem);
 	}
-	if (settings.routes && settings.backend == host::Backend::service) {
-		settings.route_store = std::make_shared<host::RouteStore>(*settings.routes,
-			settings.route_state.value_or(*settings.routes + ".active"));
-		runtime.load_routes(settings.route_store->initial());
-	} else if (settings.routes) {
-		runtime.load_routes(host::load_file(settings.routes->c_str(), 65536));
+	{
+		auto matrices = host::load_matrices(settings.signals);
+		if (settings.routes && settings.backend == host::Backend::service) {
+			settings.route_store = std::make_shared<host::RouteStore>(*settings.routes,
+				settings.route_state.value_or(*settings.routes + ".active"), matrices.catalog);
+			runtime.load_routes(settings.route_store->initial(), matrices.catalog);
+		} else if (settings.routes) {
+			runtime.load_routes(host::load_file(settings.routes->c_str(), 65536), matrices.catalog);
+		}
+		for (auto &[bus, matrix] : matrices.signals) {
+			runtime.load_signals(std::move(matrix), bus);
+		}
+		runtime.validate_signals();
 	}
-	for (const auto &[bus, file] : settings.signals) {
-		runtime.load_signals(host::load_file(file.c_str(), 2 * 1024 * 1024), bus);
-	}
-	runtime.validate_signals();
 	storage.finish_recovery();
 	if (settings.backend == host::Backend::replay) {
 		auto recorder = host::Recorder::attach(runtime, settings);

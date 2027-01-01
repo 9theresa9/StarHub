@@ -1,6 +1,6 @@
 #pragma once
 #include "BSW/Communication/types.hpp"
-#include <map>
+#include "BSW/Communication/catalog.hpp"
 #include <string>
 #include <vector>
 
@@ -22,7 +22,10 @@ class Database {
 	};
 	std::map<unsigned, Message> messages;
 	SignalMask roles{};
+	Database() = default;
+	void validate();
 public:
+	static Database from_dbc(std::string_view data, FrameNames &frames);
 	explicit Database(std::string_view data);
 	Collection receive(const Frame &frame, Millis now);
 	std::string query(std::string_view name, Millis now, bool online = true) const;

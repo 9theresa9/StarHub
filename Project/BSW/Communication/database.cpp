@@ -14,7 +14,7 @@ namespace cp::bsw {
 static void require(bool ok)
 {
 	if (!ok) {
-		throw std::invalid_argument("invalid NCU signal matrix");
+		throw std::invalid_argument("invalid signal matrix layout");
 	}
 }
 
@@ -28,8 +28,6 @@ Database::Database(std::string_view data)
 	unsigned count = 0;
 	in >> version >> count;
 	require(version == "NCU2" && count && count <= 4096);
-	std::set<std::string> names, bindings;
-	std::map<unsigned, std::bitset<512>> occupied;
 	for (unsigned i = 0; i < count; ++i) {
 		unsigned id, length, motorola, sign;
 		Entry item{};
@@ -39,44 +37,51 @@ Database::Database(std::string_view data)
 		unsigned fd = 0;
 		require(bool(in >> fd) && fd <= 1);
 		require(id < 2048 && length && valid_length(fd ? Format::fd : Format::classic, length) &&
-			motorola <= 1 && sign <= 1 &&
-			field.width && field.width <= 32 && item.timeout && item.timeout <= 60000 &&
-			item.factor != 0 && item.low <= item.high && item.name.size() <= 96 &&
-			item.name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.") == item.name.npos &&
-			names.insert(item.name).second);
-		if (item.role != "raw") {
-			require((item.role == "speed" || item.role == "soc" || item.role == "charge" ||
-				item.role == "alarms") && bindings.insert(item.role).second);
-		}
+			motorola <= 1 && sign <= 1);
 		field.order = motorola ? Order::motorola : Order::intel;
 		field.signed_value = sign != 0;
 		auto &message = messages[id];
 		require(!message.length || (message.length == length && message.fd == bool(fd)));
 		message.fd = bool(fd);
 		message.length = length;
-		auto &mask = occupied[id];
-		auto pos = field.start;
-		for (unsigned bit = 0; bit < field.width; ++bit) {
-			require(pos < length * 8 && !mask.test(pos));
-			mask.set(pos);
-			pos = next_bit(pos, field.order);
-		}
 		message.fields.push_back(std::move(item));
 	}
 	in >> std::ws;
 	require(in.eof());
+	validate();
+}
+
+/** @brief 两种输入共用同一套位布局与角色校验，验证前矩阵不可发布。
+ * @throws std::invalid_argument 位段越界、重叠、重名或角色冲突
+ */
+void Database::validate()
+{
+	std::set<std::string> names, bindings;
 	for (const auto &[id, message] : messages) {
+		std::bitset<512> mask;
 		Millis alarm = 0, soc = 0;
-		for (const auto &field : message.fields) {
-			if (field.role != "raw") {
-				const auto role = field.role == "speed" ? Signal::speed :
-					field.role == "charge" ? Signal::charging : Signal::battery;
+		for (const auto &entry : message.fields) {
+			require(entry.field.width && entry.field.width <= 32 && entry.timeout && entry.timeout <= 60000 &&
+				entry.factor != 0 && entry.low <= entry.high && entry.name.size() <= 96 &&
+				entry.name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.") == entry.name.npos &&
+				names.insert(entry.name).second);
+			auto pos = entry.field.start;
+			for (unsigned bit = 0; bit < entry.field.width; ++bit) {
+				require(pos < message.length * 8 && !mask.test(pos));
+				mask.set(pos);
+				pos = next_bit(pos, entry.field.order);
+			}
+			if (entry.role != "raw") {
+				require((entry.role == "speed" || entry.role == "soc" || entry.role == "charge" ||
+					entry.role == "alarms") && bindings.insert(entry.role).second);
+				const auto role = entry.role == "speed" ? Signal::speed :
+					entry.role == "charge" ? Signal::charging : Signal::battery;
 				roles[static_cast<unsigned>(role)] = true;
 			}
-			if (field.role == "alarms") {
-				alarm = field.timeout;
-			} else if (field.role == "soc") {
-				soc = field.timeout;
+			if (entry.role == "alarms") {
+				alarm = entry.timeout;
+			} else if (entry.role == "soc") {
+				soc = entry.timeout;
 			}
 		}
 		require(!alarm || alarm == soc);

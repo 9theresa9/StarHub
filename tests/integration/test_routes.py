@@ -59,6 +59,32 @@ class Routing(unittest.TestCase):
             self.assertEqual(len(rows), 2)
             self.assertEqual(rows[0], rows[1])
 
+    def test_named_whitelist(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "policy"
+            dbc = Path(directory) / "vehicle.dbc"
+            dbc.write_bytes((fixtures / "whitelist.dbc").read_bytes())
+            table = (fixtures / "whitelist.routes").read_text()
+            path.write_text(table)
+            cfg = dict(NCU_SIGNALS=str(dbc), NCU_ROUTES=str(path))
+            result = run("CAN A 321#100EFFF6\nSIGNAL Motion.Speed\nCAN A 322#01\nSTATUS\n", **cfg)
+            self.assertEqual(result.count("TX "), 1)
+            self.assertIn("TX B 331#100EFFF6", result)
+            self.assertIn("Motion.Speed quality=VALID value=36", result)
+            with service(**cfg) as peer:
+                update = table.replace("VERSION 1", "VERSION 2").replace("331", "332")
+                path.write_text(update.replace("@Motion", "@Missing"))
+                send(peer, "CONFIG RELOAD", "REJECTED")
+                self.assertIn("TX B 331#", send(peer, "CAN A 321#100EFFF6"))
+                path.write_text(update)
+                send(peer, "CONFIG RELOAD")
+                self.assertIn("TX B 332#", send(peer, "CAN A 321#100EFFF6"))
+            path.write_text(table)
+            with service(**cfg) as peer:
+                self.assertIn("version=2", send(peer, "NETWORK"))
+            dbc.write_text(dbc.read_text().replace("801", "805"))
+            run("", 1, NCU_BACKEND="service", **cfg)
+
     def test_reload(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "routes"

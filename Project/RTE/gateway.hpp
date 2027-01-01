@@ -29,7 +29,8 @@ public:
 	void configure(bsw::RouteTable table);
 	void install(bsw::PduR::Prepared &&plan) { router.install(std::move(plan)); configured = true; }
 	Millis deadline() const { return router.deadline(); }
-	void load_signals(std::string_view data, char bus = 0);
+	void load_signals(bsw::Database candidate, char bus = 0);
+	void load_signals(std::string_view data, char bus = 0) { load_signals(bsw::Database(data), bus); }
 	void validate_signals() const;
 	SignalMask signal_roles(char bus) const;
 	void invalidate();
