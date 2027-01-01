@@ -1,9 +1,14 @@
 #include "BSW/Storage/nvm.hpp"
+#include <algorithm>
 #include <charconv>
 #include <stdexcept>
 #include <utility>
 
 namespace cp::bsw {
+/** @brief 将新记录追加到待发队列，满载时保留原队列和峰值。
+ * @param[in] text 待上传记录，成功后由队列持有
+ * @return 分配序号并入队成功时为真
+ */
 bool NvM::push(std::string text)
 {
 	if (pending.size() >= capacity || sequence == UINT64_MAX) {
@@ -11,6 +16,7 @@ bool NvM::push(std::string text)
 		return false;
 	}
 	pending.push_back({++sequence, std::move(text)});
+	pending_peak = std::max(pending_peak, pending.size());
 	++queued;
 	changed = true;
 	return true;
@@ -70,6 +76,10 @@ static void restore_commands(NvM &state, std::string_view &data)
 	data.remove_prefix(end + 1);
 }
 
+/** @brief 启动期从完整快照恢复积压，不跨重启继承历史峰值。
+ * @param[in] data 已解封的队列快照
+ * @throws std::runtime_error 数据非法时中止启动并弃用候选对象
+ */
 void NvM::restore(std::string_view data)
 {
 	restore_commands(*this, data);
@@ -111,5 +121,6 @@ void NvM::restore(std::string_view data)
 	for (auto &record : pending) {
 		record.seq = ++first;
 	}
+	pending_peak = pending.size();
 }
 }

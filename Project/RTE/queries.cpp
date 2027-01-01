@@ -67,6 +67,29 @@ bool Runtime::signal_value(std::string_view name)
 	return true;
 }
 
+/** @brief 在同一事件边界追加查询结果，组合快照不推进已有诊断会话的超时。
+ * @param[in] name 台架查询名
+ * @return 已识别并完成查询时为真
+ */
+bool Runtime::query(std::string_view name)
+{
+	if (name != "OBSERVE") {
+		return read_query(name, output);
+	}
+	output.push_back(status());
+	if (!read_query("BUSES", output)) {
+		return false;
+	}
+	const auto &state = session.state();
+	output.push_back("OUTBOX capacity=" + std::to_string(memory.capacity) +
+		" peak=" + std::to_string(memory.pending_peak) +
+		" in_flight=" + std::to_string(state.outstanding.has_value()) +
+		" retries=" + std::to_string(state.retries()));
+	// 用独立的只读查询复用 Dcm 的状态掩码和车型映射，不向外部总线发送请求。
+	output.push_back("DTC_LIST " + bsw::Dcm{}.diagnostic("1902FF", faults.diagnostics(), time_ms()));
+	return true;
+}
+
 /** @brief 读取单写者当前快照，不执行产品操作。
  * @param[in] name 已分词的查询名
  * @param[out] rows 按协议顺序追加响应

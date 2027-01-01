@@ -161,7 +161,7 @@ public:
 	std::uint64_t skipped() const { return schedule.skipped(); }
 	std::uint64_t fast_runs() const { return schedule.fast_runs(); }
 	std::string status() const;
-	bool query(std::string_view name) { return read_query(name, output); }
+	bool query(std::string_view name);
 	void clear_history() { faults.clear(); }
 	bool mark_recording() { return record_trigger && record_trigger(Trigger::manual, time_ms()); }
 	void diagnostic(std::string_view pdu);

@@ -29,12 +29,18 @@ int main()
 	assert(first.sequence == 1 && session.current(first));
 	assert(!session.ack(2, memory, sink));
 	session.run(3002, memory, sink, messages);
+	assert(session.state().retries() == 1 && memory.pending_peak == 1);
+	bsw::NvM recovered;
+	recovered.restore(memory.encode());
+	assert(recovered.pending_peak == 1 && recovered.pending.size() == 1);
 	session.link(false, 3003);
+	assert(session.state().retries() == 0);
 	assert(!session.current(first) && !session.take() && memory.pending.size() == 1);
 	session.link(true, 3004);
 	assert(session.login(3005));
 	session.run(3006, memory, sink, messages);
 	assert(session.ack(1, memory, sink));
 	assert(memory.pending.empty() && messages.empty());
+	assert(memory.pending_peak == 1 && session.state().retries() == 0);
 	return 0;
 }
