@@ -74,6 +74,17 @@ jobs:
           sudo modprobe can-isotp
           set -o pipefail
           tools/test-vcan.sh | tee build/vcan.log
+      - name: Verify fault recovery and forwarding latency on synthetic buses
+        if: matrix.check != 'sanitizers'
+        timeout-minutes: 2
+        run: |
+          set -o pipefail
+          if [ "${{ matrix.check }}" = vcan ]; then
+            tools/test-vcan.sh build/tbox --fault-bench | tee build/fault-vcan.json
+          else
+            python3 -B tests/unit/test_fault_bench.py
+            python3 -B tests/integration/fault_bench.py build/tbox | tee build/fault-udp.json
+          fi
       - name: VLAN, SOME/IP-SD and gPTP in isolated namespaces
         if: matrix.check == 'vcan'
         run: |
@@ -123,6 +134,7 @@ jobs:
             build/throughput.log
             build/route-cost.log
             build/latency.jsonl
+            build/fault-*.json
             build/soak.log
             build/vcan.log
             build/ethernet.log

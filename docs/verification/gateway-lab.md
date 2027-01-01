@@ -13,7 +13,26 @@
 |扩展配置|原 passenger.signals 为旧版信号格式|12 项生成器和 4 项监控工具用例通过，cantools 40.2.1 生成的经典和 FD 矩阵分别与仓库样例一致。quality 产物包含依赖声明与工具版本|
 |硬件及系统|本机无隔离 vcan 和 VLAN 台架。Mosquitto 缺失，使用临时目录内的 Ubuntu 预编译包重跑 cloud|已覆盖慢盘注入、隔离 vCAN、VLAN、gPTP 观测和队列 Helgrind。实车、物理断电和最坏时延仍待验证|
 
-### 旧版可重复测量
+## 故障注入与转发延迟
+
+[故障套件](../../tests/integration/fault_bench.py)仅在显式运行时产生合成流量，产品没有新增开关。每次先用 stdin 回放核对完整 TX 序列，再用同一份输入经 UDP 回环或隔离 vCAN 计时。两条路径都走现有白名单。使用当前分支的完整 `tbox`，在仓库根目录执行。
+
+```sh
+python3 -B tests/unit/test_fault_bench.py
+python3 -B tests/integration/fault_bench.py build/tbox --seed 729 --frames 2048 \
+  --drop-percent 10 --reorder-percent 25 --burst 32 --offline-frames 65 > fault-udp.json
+# 需要已加载 vcan 模块及免交互 sudo。脚本在一次性网络命名空间内降权运行。
+tools/test-vcan.sh build/tbox --fault-bench --seed 729 --burst 32 > fault-vcan.json
+```
+
+- 主负载为 1 至 65535 帧 `125`，载荷是唯一的小端序号。按种子在入口前随机去掉 0 至 99% 的帧，再从剩余序列的不重叠相邻对中随机交换 0 至 100%，数量向下取整。虚拟总线每批连续发 1 至 64 帧后收齐。将两个百分比和 `--offline-frames` 设为 0、`--burst` 设为 1 可测无故障串行对照。
+- `--offline-frames` 为 1 至 128 时，虚拟蜂窝从已登录降至弱信号后断连。断连期间转发主负载，另发指定数量的 `123` 采集帧。上报队列容量为 64，满后丢弃新记录。恢复信号后等待重拨、重新登录、逐条 ACK，最后用 `125#FFFF` 验证仍能转发。仅模拟蜂窝承载和会话，不模拟射频或物理断线。
+- JSON 的 `synthetic=true` 标记合成台架。`config` 保存种子及参数，`injected` 记录主动丢帧、交换对数、批数和断连次数。`replay`、`live` 的收发计数含采集帧和末尾探针。断网期间没有出队，故重连前的 `STATUS depth` 即 `outbox_peak`。`outbox_dropped` 表示丢弃的上报记录，`final_depth`、`acked` 和 `recovered` 核对恢复，未启用断网时恢复结果为 `null`。
+- `live.forwarding_us` 仅统计主负载，从发送前到对应出口接收返回，用单调时钟计算最近秩 P50/P95/P99 和最大值，包含批内排队、内核和测试进程调度。`live.metrics` 中 `forward_peak_us` 是网关内部转发峰值，`frame_batch_peak` 是单次处理帧数，`reply_peak`、`storage_peak`、`log_peak` 是各自队列水位。`kernel_lost` 为 SocketCAN 内核接收溢出数，UDP 未采集该值，记为 `null`。数据不能用于实车或硬实时验收。
+
+[Linux NCU](../../.github/workflows/linux.yml) 在 host 和 vcan 各运行一次默认场景，限时 2 分钟。错序、重复、意外丢帧、收发超时、队列计数或恢复不符均失败。P99 超过 50 ms 仅告警。报告分别保存在 `measurements-host/fault-udp.json` 和 `measurements-vcan/fault-vcan.json`。
+
+## 旧版可重复测量
 
 仅复现历史数据时，在仓库根目录对已核验的 `f100865` 执行 `python3 -B tests/integration/latency.py "$PWD/dist/tbox"`。每组 500 次，单个同 UID 的 SOCK_SEQPACKET 控制连接，每帧发送后读取 TX、UPLOAD、OK，再单独发送 ACK。时间从 sendall 前开始，单位 µs。P99 取排序后第 495 项。未包含 ACK 的往返。每组 rx、tx、acked 都是 500，dropped 和 skipped 为零。
 
