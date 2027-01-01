@@ -1,0 +1,4 @@
+PORT A pair {source} RX
+PORT B pair {sink}
+COLLECT A
+ROUTE A @Motion DRIVE B TO=331

@@ -4,7 +4,9 @@
 <p align="center"><code>C++20</code> · <code>SocketCAN</code> · <code>AUTOSAR Classic 风格</code> · Linux x86_64</p>
 <p align="center"><a href="#用途">用途</a> · <a href="#功能">功能</a> · <a href="#运行方式">运行方式</a> · <a href="#快速开始">快速开始</a> · <a href="docs/README.md">开发与验证</a></p>
 
-> **合成台架验证通过** · 验证分支 [verify/gateway-20270101](https://github.com/9theresa9/StarHub/tree/verify/gateway-20270101) 的 [d3bd4b0](https://github.com/9theresa9/StarHub/commit/d3bd4b0e8a5340198d5c198c034bf7589e582c65) 已通过 [Linux NCU 53018623080](https://github.com/9theresa9/StarHub/actions/runs/53018623080)。主机和 ASan/UBSan 各 29/29。结果只对应此提交，尚未上实车。
+> **主线源码** · [main](https://github.com/9theresa9/StarHub/tree/main) · [Linux NCU 运行记录](https://github.com/9theresa9/StarHub/actions/workflows/linux.yml?query=branch%3Amain)
+>
+> **历史合成台架验证** · [d3bd4b0](https://github.com/9theresa9/StarHub/commit/d3bd4b0e8a5340198d5c198c034bf7589e582c65) 已通过 [Linux NCU 53018623080](https://github.com/9theresa9/StarHub/actions/runs/53018623080)。主机和 ASan/UBSan 各 29/29。结果只对应此提交，尚未上实车。
 
 ## 用途
 
@@ -18,6 +20,13 @@
 | 把 ID 换成 `124`，保持数据不变 | 找不到匹配的转发规则 | B 口没有新报文，`unmatched` 增加 1 |
 | 登录后用 `TICK 3000` 推进时间，再输入 `ACK 1` | 超时后重发队头记录，收到对应回执后出队 | 两次 `UPLOAD` 使用同一序号，最后 `acked=1`、`depth=0` |
 | 回放 [诊断脚本](tests/fixtures/diagnostics.in) | 处理 UDS 请求，记录故障和冻结帧 | 可对照请求与应答查看诊断状态 |
+
+从主线源码继续实验，下面的入口需要对应版本的程序和工具。
+
+- [启动时加载 .dbc 与按报文名配置白名单](docs/interfaces/routing.md#按-dbc-报文名配置白名单)，分别验证采集和转发权限。
+- [故障注入与延迟压测](docs/verification/gateway-lab.md#故障注入与转发延迟)，复现丢帧、乱序、突发和断网，查看 P95、P99 及队列水位。
+- [JSON 与 Prometheus 导出](docs/interfaces/host.md#结构化监控导出)，读取通道、重试队列与 UDS 故障码。
+- [自定义帧端口与白名单](docs/interfaces/gateway-extensions.md#自定义帧端口与白名单)，用 Unix 数据报运行最小网关，无需 CAN 设备。
 
 ## 运行方式
 
@@ -33,7 +42,7 @@
 
 ## 快速开始
 
-服务器本地可配置 CMake、编译、运行测试和执行基于编译器的检查。正式 CI 验收以目标提交的 GitHub Actions [Linux NCU](.github/workflows/linux.yml) 结果为准。以下示例直接下载已构建的 Linux x86_64 产物并离线回放。
+服务器本地可配置 CMake、编译、运行测试和执行基于编译器的检查。正式 CI 验收以目标提交的 GitHub Actions [Linux NCU](.github/workflows/linux.yml) 结果为准。以下命令复现历史提交 `d3bd4b0` 的 Linux x86_64 回放。体验新功能请使用对应源码构建，或[改用其他运行的产物](#改用其他运行的产物)。扩展示例只随源码提供。
 
 在 Ubuntu 24.04 x86_64 上准备已登录的 GitHub CLI、`tar` 和 `sha256sum`。完整产品运行需要 libsodium、libsystemd、libcurl、libmosquitto、zlib 和 OpenSSL。请在仓库根目录用没有遗留 `NCU_*` 配置的终端执行。程序包解到仓库外的独立临时目录，保留已有 `dist/` 基线。
 
@@ -78,7 +87,7 @@ printf 'CAN A 123#0102\nSTATUS\n' | "$STARHUB_BIN/tbox"
 
 ## 如何读性能结果
 
-在本次 CI 的同机对照中，混合 CAN 文本回放吞吐较父提交提高 46.3%。串行 SOME/IP 吞吐在 CI 下降 15.8%，本地用另一基线复测下降 0.2%。双 vCAN 时延 P99 从上轮 280 µs 升至 912 µs。宿主机和负载差异尚未排除，详见[测量口径与验证边界](docs/verification/review.md)。这些数据不能推算实车带宽或最坏时延。
+在 `d3bd4b0` 的 CI 同机对照中，混合 CAN 文本回放吞吐较父提交提高 46.3%。串行 SOME/IP 吞吐在 CI 下降 15.8%，本地用另一基线复测下降 0.2%。双 vCAN 时延 P99 从上轮 280 µs 升至 912 µs。宿主机和负载差异尚未排除，详见[测量口径与验证边界](docs/verification/review.md)。这些数据不能推算实车带宽或最坏时延。
 
 源码导航 · [启动装配](Project/System/ecum.cpp) · [帧路由](Project/BSW/Communication/pdur.cpp) · [信号解析](Project/BSW/Communication/com.cpp) · [运行时](Project/RTE/runtime.cpp) · [统一通信](Project/Platform/Linux/communication/client.cpp) · [工程分层](docs/architecture/project-layout.md) · [验证记录](docs/verification/review.md)
 

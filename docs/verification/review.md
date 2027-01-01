@@ -1,8 +1,8 @@
 # Linux 原生版本验证记录
 
-## 当前验证结果
+## 历史验证结果
 
-[Linux NCU 53018623080](https://github.com/9theresa9/StarHub/actions/runs/53018623080) 在 Ubuntu 24.04 x86_64 上完成四项任务。验证分支为 [verify/gateway-20270101](https://github.com/9theresa9/StarHub/tree/verify/gateway-20270101)，目标提交为 [d3bd4b0e8a5340198d5c198c034bf7589e582c65](https://github.com/9theresa9/StarHub/commit/d3bd4b0e8a5340198d5c198c034bf7589e582c65)。结论仅适用于该提交，不能据此判定其他分支或后续工作区通过。全部为合成数据、模拟设备、回环或虚拟网络测试，尚未上实车。
+[Linux NCU 53018623080](https://github.com/9theresa9/StarHub/actions/runs/53018623080) 在 Ubuntu 24.04 x86_64 上完成四项任务。历史验证的目标提交为 [d3bd4b0e8a5340198d5c198c034bf7589e582c65](https://github.com/9theresa9/StarHub/commit/d3bd4b0e8a5340198d5c198c034bf7589e582c65)。结论仅适用于该提交，不能据此判定其他分支或后续工作区通过。全部为合成数据、模拟设备、回环或虚拟网络测试，尚未上实车。
 
 | 任务 | 本次结果 | 可核对的产物 |
 |---|---|---|
@@ -69,7 +69,7 @@ python3 -B tests/integration/benchmark.py dist/tbox dist/verify-81e55350/ncu-lin
 
 此次修改保留原有混合输入和告警阈值。回放入口按 `command → Runtime::can → Runtime::dispatch(scope)` 逐帧处理。首条有效输入执行完整调度。随后同一虚拟时刻的纯路由帧可省略产品任务，车辆样本或信号撤销仍会触发应用调度。每条命令仍先检查持久化，再交付输出，下一条可回收已消费批次的容量。IPC 异步回复继续独占各自的消息。无周期路由和网络管理时，PduR 跳过期限状态比较，最小间隔仍由接收路径检查。
 
-本次 [bench 调度计数](../../tests/unit/test_bench.cpp)和[回放输出顺序](../../tests/integration/test_replay.py)均已通过。三组吞吐及不同基线的比较见[当前验证结果](#当前验证结果)。
+本次 [bench 调度计数](../../tests/unit/test_bench.cpp)和[回放输出顺序](../../tests/integration/test_replay.py)均已通过。三组吞吐及不同基线的比较见[历史验证结果](#历史验证结果)。
 
 ### 更早的以太网与回放测量
 

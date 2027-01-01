@@ -1,6 +1,6 @@
 # Linux NCU 评审索引
 
-[当前验证记录](verification/review.md)对应 `verify/gateway-20270101` 的 `d3bd4b0`。[Linux NCU 53018623080](https://github.com/9theresa9/StarHub/actions/runs/53018623080) 四项任务通过，主机与 ASan/UBSan 各 29/29。验证使用合成数据、回环和虚拟网络，尚未上实车。早期阶段的数字保留作历史对照。
+当前源码见 [main](https://github.com/9theresa9/StarHub/tree/main)。[历史验证记录](verification/review.md)对应提交 `d3bd4b0`。[Linux NCU 53018623080](https://github.com/9theresa9/StarHub/actions/runs/53018623080) 四项任务通过，主机与 ASan/UBSan 各 29/29。验证使用合成数据、回环和虚拟网络，尚未上实车。早期阶段的数字保留作历史对照。
 
 先按[快速开始](../README.md#快速开始)下载并校验程序包。实验命令从仓库根目录执行，`$STARHUB_BIN` 指向解包目录。旧版 `dist/` 仅用于标明版本的历史对照。
 
@@ -14,6 +14,7 @@
 | 四阶段改造 | [四阶段改造与验证边界](verification/four-stages.md) | 端口、Linux 故障、以太网、质量与旧版测量 |
 | 故障实验 | [端口恢复与多 ECU 联调](verification/port-recovery.md) | 启动配置、退避、调度、审计及 systemd 示例 |
 | 通用端口 | [装配方式与替换实验](architecture/ports.md) | 驱动、通信、诊断、存储、外设的契约和边界 |
+| 动手扩展 | [自定义帧端口与白名单](interfaces/gateway-extensions.md#自定义帧端口与白名单) | 运行配套示例，核对端口、采集和转发边界 |
 | 网关扩展 | [FD、SOME/IP、诊断桥、生成器与硬件](interfaces/gateway-extensions.md) | 配置、调用链、台架实验及未验证项 |
 | 入口 | [目录分层与模块归属](architecture/project-layout.md) | 文件放在哪里，哪些层可以相互引用 |
 | 1 | [总体架构](architecture/ncu-framework.md) | SWC、RTE、BSW 的所有权及 Linux 调度 |
