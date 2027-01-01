@@ -32,7 +32,7 @@ struct DbcLine {
 		return text.empty();
 	}
 
-	/** @brief 相邻的名称与数值必须以空白分开。 */
+	/** @brief 检查相邻字段间的水平空白，由下一个读取操作消费。 */
 	void separator() const
 	{
 		check(!text.empty() && (text.front() == ' ' || text.front() == '\t'));
@@ -165,7 +165,7 @@ Database Database::from_dbc(std::string_view data, FrameNames &frames)
 			continue;
 		}
 		const auto keyword = row.name();
-		if (symbols && row.empty() && namespace_symbol(keyword)) {
+		if (symbols && row.text.find_first_not_of(" \t") == row.text.npos && namespace_symbol(keyword)) {
 			continue;
 		}
 		symbols = false;
@@ -216,6 +216,11 @@ Database Database::from_dbc(std::string_view data, FrameNames &frames)
 			row.check(row.take('|'));
 			entry.high = row.numeric<double>();
 			row.check(row.take(']'));
+			// DBC 的 [0|0] 表示未给定物理范围，沿用离线导入工具的有限哨兵值。
+			if (entry.low == 0 && entry.high == 0) {
+				entry.low = -1e100;
+				entry.high = 1e100;
+			}
 			row.quoted();
 			do {
 				row.name();
@@ -226,15 +231,20 @@ Database Database::from_dbc(std::string_view data, FrameNames &frames)
 			current->fields.push_back(std::move(entry));
 		} else if (keyword == "CM_") {
 			current = nullptr;
+			row.separator();
 			if (!row.empty() && row.text.front() != '"') {
 				const auto kind = row.name();
+				row.separator();
 				if (kind == "BU_") {
 					row.name();
+					row.separator();
 				} else {
 					row.check(kind == "BO_" || kind == "SG_");
 					row.check(result.messages.contains(row.numeric<unsigned>()));
+					row.separator();
 					if (kind == "SG_") {
 						row.name();
+						row.separator();
 					}
 				}
 			}
@@ -242,13 +252,19 @@ Database Database::from_dbc(std::string_view data, FrameNames &frames)
 			row.check(row.take(';'));
 		} else if (keyword == "VAL_") {
 			current = nullptr;
+			row.separator();
 			row.check(result.messages.contains(row.numeric<unsigned>()));
 			row.separator();
 			row.name();
+			row.separator();
 			do {
 				row.numeric<std::int64_t>();
 				row.separator();
 				row.quoted();
+				// 末项可紧接分号，下一组枚举值必须以空白分隔。
+				if (!row.text.starts_with(';')) {
+					row.separator();
+				}
 			} while (!row.take(';'));
 		} else {
 			row.check(false);
@@ -258,6 +274,8 @@ Database Database::from_dbc(std::string_view data, FrameNames &frames)
 	if (names.empty()) {
 		throw std::invalid_argument("empty DBC catalog");
 	}
+	// 解析期间保留空报文用于查重和注释引用，发布时仅在路由目录中保留。
+	std::erase_if(result.messages, [](const auto &item) { return item.second.fields.empty(); });
 	result.validate();
 	frames.swap(names);
 	return result;

@@ -60,6 +60,8 @@ INPUT
 [白名单](../../tests/fixtures/whitelist.routes)中的 `ROUTE A @Motion DRIVE B TO=331` 从 [DBC](../../tests/fixtures/whitelist.dbc) 取出十进制 ID 801 和长度 4，等价于 `ROUTE A 321 4 DRIVE B TO=331`。只输出一次 `TX B 331#100EFFF6`。车速读数为 36，充电信号读数为 1。322 只采集，323 未匹配，均不转发。
 
 - `@报文名` 区分大小写，替代 ID 和字节数。单文件提供共享目录，按通道绑定时只查源通道。命名规则只接受经典 CAN 输入。新旧规则共用 256 条上限、组许可、改写、限速和环路校验。同源同 ID 不能重复授权。
+- 仅作白名单目录时，使用单文件 `NCU_SIGNALS` 和显式 `NCU_ROUTES`，省略 `COLLECT`。按通道设置 `NCU_SIGNALS_A`、`NCU_SIGNALS_C` 表示显式绑定采集源，策略中必须分别声明 `COLLECT A`、`COLLECT C`。缺失时拒绝启动，避免通道拼错或漏配导致采集静默停用。
+- 没有 `SG_` 的 `BO_` 仍可按名授权转发，包括 DLC 为 0 的报文。此类报文只进入目录，即使配置了 `COLLECT` 也不计入 `collected`。
 - 仅加载 DBC 时撤销合成转发许可。显式策略未列出的帧默认不转发。缺少目录、未知名称或规则冲突会拒绝整张表。
 - 服务的 `CONFIG RELOAD` 使用启动时固定的目录。无效候选保留原表。命名规则的活动快照绑定目录中的通道、名称、ID 和长度，重启时不一致则拒绝恢复。更换 DBC 需重启，变更映射时应使用独立的 `NCU_ROUTE_STATE` 路径。纯数字规则沿用原快照格式。
 

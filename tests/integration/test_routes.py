@@ -85,6 +85,59 @@ class Routing(unittest.TestCase):
             dbc.write_text(dbc.read_text().replace("801", "805"))
             run("", 1, NCU_BACKEND="service", **cfg)
 
+    def test_named_multibus_reload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy = root / "routes"
+            second = root / "second.dbc"
+            source = 'BO_ 804 Motion: 1 N\n SG_ Speed : 0|8@1+ (1,0) [0|0] "" N\n'
+            second.write_text(source)
+            table = ("VERSION 1\nBUS A a\nBUS B b\nBUS C c\nCOLLECT A\nCOLLECT C\n"
+                     "ROUTE A @Motion DRIVE B TO=331\nROUTE C @Motion DRIVE B TO=332\n")
+            policy.write_text(table)
+            cfg = dict(NCU_ROUTES=str(policy), NCU_SIGNALS_A=str(fixtures / "whitelist.dbc"),
+                       NCU_SIGNALS_C=str(second), NCU_ROUTE_STATE=str(root / "active"))
+            with service(**cfg) as peer:
+                self.assertIn("TX B 331#100EFFF6", send(peer, "CAN A 321#100EFFF6"))
+                self.assertIn("TX B 332#07", send(peer, "CAN C 324#07"))
+                self.assertIn("quality=VALID value=7", send(peer, "SIGNAL C:Motion.Speed"))
+                update = table.replace("VERSION 1", "VERSION 2").replace("332", "333")
+                # Energy 只存在于 A 的目录，不能用于 C 的规则。
+                policy.write_text(update.replace("C @Motion", "C @Energy"))
+                send(peer, "CONFIG RELOAD", "REJECTED")
+                self.assertIn("TX B 332#07", send(peer, "CAN C 324#07"))
+                policy.write_text(update)
+                send(peer, "CONFIG RELOAD")
+                self.assertIn("TX B 333#07", send(peer, "CAN C 324#07"))
+                self.assertIn("TX B 331#100EFFF6", send(peer, "CAN A 321#100EFFF6"))
+                self.assertNotIn("TX ", send(peer, "CAN C 321#100EFFF6"))
+            policy.write_text(table)
+            # 只改变 C 的 DLC，矩阵仍合法，但不能沿用旧映射的活动快照。
+            second.write_text(source.replace("Motion: 1", "Motion: 2"))
+            replay = {key: value for key, value in cfg.items() if key != "NCU_ROUTE_STATE"}
+            self.assertIn("TX B 332#0700", run("CAN C 324#0700\n", **replay))
+            run("", 1, NCU_BACKEND="service", **cfg)
+            second.write_text(source)
+            with service(**cfg) as peer:
+                self.assertIn("version=2", send(peer, "NETWORK"))
+                self.assertIn("TX B 333#07", send(peer, "CAN C 324#07"))
+
+    def test_catalog_and_collection_permissions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            policy = Path(directory) / "policy"
+            dbc = Path(directory) / "empty.dbc"
+            dbc.write_text("BO_ 801 Empty: 0 N\nBO_ 802 Unused: 1 N\n")
+            table = "BUS A a\nBUS B b\nROUTE A @Empty BODY B\n"
+            policy.write_text(table)
+            cfg = dict(NCU_ROUTES=str(policy))
+            self.assertIn("TX B 321#", run("CAN A 321#\n", NCU_SIGNALS=str(dbc), **cfg))
+            run("", 1, NCU_SIGNALS_A=str(dbc), **cfg)
+            policy.write_text(table + "COLLECT A\n")
+            result = run("CAN A 321#\nCAN A 322#01\nSTATUS\n", NCU_SIGNALS_A=str(dbc), **cfg)
+            self.assertIn("TX B 321#", result)
+            self.assertIn("collected=0", result)
+            self.assertIn("unmatched=1", result)
+
     def test_reload(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "routes"
